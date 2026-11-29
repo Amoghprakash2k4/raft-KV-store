@@ -192,5 +192,8 @@ be added in [DEVIATIONS.md](docs/DEVIATIONS.md).
 
 ## References
 
-- Diego Ongaro and John Ousterhout, *In Search of an Understandable Consensus Algorithm (Extended Version)*, 2014
+- Diego Ongaro and John Ousterhout, *In Search of an Understandable Consensus Algorithm (Extended Version)*, 2014.
+  A copy is included in [`references/`](references/) under
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), unmodified; credits and source in
+  [`references/README.md`](references/README.md).
 - Diego Ongaro, *Consensus: Bridging Theory and Practice*, PhD thesis, Stanford University, 2014
