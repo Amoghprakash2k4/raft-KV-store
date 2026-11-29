@@ -292,7 +292,7 @@ simulator (`withBatching`), with the `SEND_BEFORE_SYNC` mutation; `raft-bench` (
 latency, Leader failover, Compare runs, Benchmarks); the TCP_NODELAY fix (M6-D); BENCHMARKS.md;
 INTERVIEW_PREP.md.
 
-**Results** (full tables: [BENCHMARKS.md](BENCHMARKS.md)):
+**Results** (full tables: [BENCHMARKS.md](docs/BENCHMARKS.md)):
 
 | Measurement | Result |
 |---|---|
