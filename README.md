@@ -57,7 +57,7 @@ and inside the deterministic simulator, so every failure the simulator finds is 
 ## Results
 
 Measured on one MacBook (Apple silicon), every write durably flushed on a majority before it is acknowledged.
-Full method, charts and limits: [BENCHMARKS.md](BENCHMARKS.md).
+Full method, charts and limits: [BENCHMARKS.md](docs/BENCHMARKS.md).
 
 | Measurement | Result |
 |---|---|
@@ -160,17 +160,18 @@ Without Docker, start `raft-server/build/install/raft-server/bin/raft-server` th
 
 ## Documentation
 
-Each document is also available as a PDF with rendered diagrams in [`docs/`](docs/).
+The Markdown sources live in [`docs/`](docs/); each one also has a PDF with rendered diagrams in the
+repository root.
 
 | Document | Contents | PDF |
 |---|---|---|
-| [EXPLANATION.md](EXPLANATION.md) | Learning notes for every milestone: concepts, diagrams, study questions | [PDF](docs/EXPLANATION.pdf) |
-| [INTERVIEW_PREP.md](INTERVIEW_PREP.md) | Likely interview questions with answers, bug stories, a demo script | [PDF](docs/INTERVIEW_PREP.pdf) |
-| [BENCHMARKS.md](BENCHMARKS.md) | Throughput, latency and failover numbers, with method and limits | [PDF](docs/BENCHMARKS.pdf) |
-| [DESIGN.md](DESIGN.md) | Every design decision and the alternatives rejected | [PDF](docs/DESIGN.pdf) |
-| [MILESTONES.md](MILESTONES.md) | Exit criteria, gate results and mutation catch rates per milestone | [PDF](docs/MILESTONES.pdf) |
-| [DEVIATIONS.md](DEVIATIONS.md) | Every shortcut and every feature skipped on purpose | [PDF](docs/DEVIATIONS.pdf) |
-| [PROJECT_BRIEF.md](PROJECT_BRIEF.md) | The original brief | [PDF](docs/PROJECT_BRIEF.pdf) |
+| [EXPLANATION.md](docs/EXPLANATION.md) | Learning notes for every milestone: concepts, diagrams, study questions | [PDF](EXPLANATION.pdf) |
+| [INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) | Likely interview questions with answers, bug stories, a demo script | [PDF](INTERVIEW_PREP.pdf) |
+| [BENCHMARKS.md](docs/BENCHMARKS.md) | Throughput, latency and failover numbers, with method and limits | [PDF](BENCHMARKS.pdf) |
+| [DESIGN.md](docs/DESIGN.md) | Every design decision and the alternatives rejected | [PDF](DESIGN.pdf) |
+| [MILESTONES.md](MILESTONES.md) | Exit criteria, gate results and mutation catch rates per milestone | [PDF](MILESTONES.pdf) |
+| [DEVIATIONS.md](docs/DEVIATIONS.md) | Every shortcut and every feature skipped on purpose | [PDF](DEVIATIONS.pdf) |
+| [PROJECT_BRIEF.md](docs/PROJECT_BRIEF.md) | The original brief | [PDF](PROJECT_BRIEF.pdf) |
 
 ## Milestones
 
@@ -187,7 +188,7 @@ Each document is also available as a PDF with rendered diagrams in [`docs/`](doc
 
 Fixed cluster membership (no add/remove of nodes at runtime), an unbounded client-session table, reads served
 only by the leader, and benchmarks run on a single machine. Each is documented with its cost and how it would
-be added in [DEVIATIONS.md](DEVIATIONS.md).
+be added in [DEVIATIONS.md](docs/DEVIATIONS.md).
 
 ## References
 

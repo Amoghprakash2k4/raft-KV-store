@@ -1,7 +1,9 @@
 # CLAUDE.md: context for continuing this project
 
-Read this first in every new conversation. Then read `PROJECT_BRIEF.md` (the owner's full instructions),
-`MILESTONES.md` (status and the next checklist), `DESIGN.md` (decisions) and `DEVIATIONS.md` (shortcuts).
+Read this first in every new conversation. Then read `docs/PROJECT_BRIEF.md` (the owner's full instructions),
+`MILESTONES.md` (status and the next checklist), `docs/DESIGN.md` (decisions) and `docs/DEVIATIONS.md` (shortcuts).
+Docs layout (2026-11-29, the owner's choice): README.md, MILESTONES.md, CLAUDE.md and the PDFs are in the root;
+every other .md is in `docs/`.
 
 ## What this is
 A Raft-based replicated key-value store in plain Java 21, built from scratch as a **learning project**
@@ -137,8 +139,8 @@ raft-bench/         com.projects.raftkv.bench      BenchMain (load, failover, ma
                                                    LoadRun, FailoverRun, ServerMetrics, ResultStore, RunRecord
 raft-dashboard/     com.projects.raftkv.dashboard  MainApplication (:8090), DashboardServer, Jobs, SimJob, BlindTest;
                                                    web/ index.html, app.js, benchmarks.js, style.css, echarts
-compose.yaml, DESIGN.md, DEVIATIONS.md, MILESTONES.md, EXPLANATION.md, PROJECT_BRIEF.md, BENCHMARKS.md,
-INTERVIEW_PREP.md, results/ (load-*/failover-* committed)
+compose.yaml, README.md, MILESTONES.md, *.pdf (one per document), results/ (load-*/failover-* committed)
+docs/               DESIGN.md, DEVIATIONS.md, EXPLANATION.md, PROJECT_BRIEF.md, BENCHMARKS.md, INTERVIEW_PREP.md
 ```
 
 ## Commands
