@@ -98,11 +98,12 @@ The CLI follows leader redirects and retries with the same sequence number (exac
 
 ```bash
 ./gradlew :raft-server:installDist
-CLI="raft-server/build/install/raft-server/bin/raft-cli --cluster 1=http://localhost:8081,2=http://localhost:8082,3=http://localhost:8083"
-$CLI put demo hello
-$CLI get demo
-$CLI cas demo hello world
-$CLI status
+cli() { raft-server/build/install/raft-server/bin/raft-cli \
+          --cluster 1=http://localhost:8081,2=http://localhost:8082,3=http://localhost:8083 "$@"; }   # zsh and bash
+cli put demo hello
+cli get demo
+cli cas demo hello world
+cli status
 ```
 
 Without Docker, start `raft-server/build/install/raft-server/bin/raft-server` three times with
