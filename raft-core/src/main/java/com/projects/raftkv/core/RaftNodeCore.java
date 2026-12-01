@@ -1,13 +1,6 @@
 package com.projects.raftkv.core;
 
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.OptionalLong;
-import java.util.Set;
+import java.util.*;
 import java.util.random.RandomGenerator;
 
 /**
@@ -119,16 +112,11 @@ public final class RaftNodeCore implements RaftCore {
     }
 
     @Override
-    public java.util.Map<NodeId, Long> matchIndexes() {
-        if (!(role instanceof RoleState.Leader l)) return java.util.Map.of();
-        java.util.Map<NodeId, Long> out = new java.util.LinkedHashMap<>();
+    public Map<NodeId, Long> matchIndexes() {
+        if (!(role instanceof RoleState.Leader l)) return Map.of();
+        Map<NodeId, Long> out = new LinkedHashMap<>();
         for (NodeId p : config.peers()) out.put(p, l.progress(p).matchIndex());
-        return java.util.Collections.unmodifiableMap(out);
-    }
-
-    /** Visible for tests: the current randomized election timeout in ticks. */
-    int randomizedElectionTimeout() {
-        return randomizedElectionTimeout;
+        return Collections.unmodifiableMap(out);
     }
 
     /** Visible for tests: the leader's progress for a peer; empty when not leader. */
