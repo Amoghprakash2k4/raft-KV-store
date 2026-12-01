@@ -4365,3 +4365,622 @@ checker that held one event at a time still holds with batches.
 | **F_FULLFSYNC** | the macOS flush that reaches the flash |
 | **blind test** | bugs hidden among clean seeds; the answer key is revealed only at the end |
 | **false alarm** | a clean seed flagged as broken |
+
+---
+
+# Interview prep: defending the resume bullets
+
+These are the four resume bullets written at the end of M3 (2026-11-24). This chapter takes each one
+phrase by phrase and answers four questions about it:
+
+- **What** is it, in plain words?
+- **How** does this project do it, with file names?
+- **Why** was it done this way?
+- **Why not** the alternatives an interviewer might suggest?
+
+After that come the follow-up questions you're likely to get, and the **traps**: wording that sounds
+bigger than what was measured. Know them before the interviewer finds them.
+
+## 0. Where every number comes from
+
+All the numbers are from the **M3 gate** (MILESTONES.md M3, and M3 §14 in this document): 5,000 seeds
+for each of 4 configurations, 2 min 31 s in total. Nothing on the resume was rounded up.
+
+| Resume claim | Where it's measured | Arithmetic |
+|---|---|---|
+| 20,000 runs | M3 gate | 5,000 seeds × {3, 5 nodes} × {chaos, crash loop} |
+| 3- and 5-node clusters | the same gate | both sizes, every seed |
+| 6 correctness invariants | `raft-sim` checkers | invariants 1–6 (listed in §1.6) |
+| ~718,000 injected crashes | the "Crashes" column | 44,904 + 46,656 + 301,100 + 324,898 = **717,558** |
+| 345,000 of them mid-disk-sync | the "mid-fsync" column | 22,326 + 23,194 + 140,956 + 159,198 = **345,674** |
+| at most 190 entries in memory | "Longest log in memory" | the maximum of 189, 190, 120, 137 |
+| ~81,000 snapshot installs | the "Installs" column | 14,167 + 35,673 + 5,631 + 25,879 = **81,350** |
+| 250 automated tests | `./gradlew build` at the end of M3 | (411 at the end of M6) |
+| 7 injected bugs, all caught | MILESTONES.md M2 and M3 mutation tables | listed in §4.3 |
+| the Figure 8 bug in my own checker | the first M3 gate run, seed 327 | story in §4.4 |
+
+**If they ask "is that the current state?"** The bullets describe the project at M3. It went further
+afterwards: M4 added clients and linearizable reads, M5 hardening and the real server, M6 benchmarks. The
+current totals are in §5. Use whichever version is on the resume you sent, and be ready for both.
+
+---
+
+## 1. Bullet 1: consensus
+
+> Built a fault-tolerant, replicated key-value store implementing Raft leader election, log replication
+> and accelerated log backtracking; 0 safety violations across 20,000 randomized fault-injection runs on
+> 3- and 5-node clusters, each checked against 6 formal correctness invariants under message drops,
+> duplicates, reordering, one-way network partitions and node crashes.
+
+### 1.1 "fault-tolerant, replicated key-value store"
+
+**What.** Each of 3 (or 5) nodes keeps a full copy of the data. The store keeps working, and loses no
+acknowledged write, as long as a majority is up: it survives 1 failure out of 3 nodes, or 2 out of 5. In
+general, `2f + 1` nodes survive `f` failures.
+
+**How.** A write never changes the data directly. It becomes an **entry in a replicated log**. Once a
+majority stores the entry, it's committed, and every node applies the committed entries **in the same
+order** to its `KvStateMachine`. Same starting state + same commands in the same order = same data
+everywhere. This is called **state machine replication**.
+
+**Why.** One machine is a single point of failure: when it dies the data is unavailable, and if its disk
+dies the data is gone. Replication fixes both, but only if the copies **agree**. Raft is the agreement
+part.
+
+**Why not:**
+
+| Alternative | Why not here |
+|---|---|
+| Primary–backup (one primary copies to backups) | Who decides the primary is dead? A network glitch can make the backup take over while the old primary is still alive: two primaries ("split brain"). It needs an outside coordinator, and that coordinator needs consensus itself |
+| Leaderless quorums (Dynamo, Cassandra) | High availability, but **eventual** consistency: concurrent writes conflict, and reads can be stale. Not linearizable |
+| Chain replication | Strong consistency, but it needs a separate master to reconfigure the chain after failures |
+| Paxos | Equally correct, but the paper describes agreement on one value. A full system (log, leader, membership) is left to the implementer. Raft specifies the whole system and was designed to be understandable |
+| Use etcd/raft or Apache Ratis | The goal was to learn consensus by building it. In production you would use a library: it's battle-tested |
+
+### 1.2 "Raft leader election"
+
+**What.** At most one leader per **term** (a numbered period). Only the leader accepts writes. When it
+dies, the others notice the silence and elect a new one.
+
+**How** (`RaftNodeCore`):
+- A follower that hears nothing for its **election timeout** becomes a candidate (`startElection`). The
+  timeout is random: 100–190 ms in the simulator, 150–300 ms on the real server.
+- The candidate does `term + 1`, votes for itself, **persists term and vote**, and sends RequestVote.
+- A node grants its vote (`onRequestVote`) only if:
+  - it hasn't voted for someone else in this term, and
+  - the candidate's log is at least as up to date as its own: higher last term, or same last term and
+    at least as long (§5.4.1).
+- A majority of votes makes the candidate leader (`becomeLeader`). It appends a no-op and sends
+  heartbeats.
+
+**Why:**
+- **Why random timeouts:** if all followers timed out at once, they'd all vote for themselves and nobody
+  would get a majority (a **split vote**), again and again. Randomness makes one node usually time out
+  first and win.
+- **Why persist the vote before replying:** a node that votes, crashes and forgets could vote again in
+  the same term, which gives two leaders in one term. This is caught by the vote-durability checker and
+  by the "lying fsync" mutation.
+- **Why the log check:** it guarantees the winner holds every committed entry (Leader Completeness), so
+  no committed write is lost when leaders change.
+
+**Why not:**
+- **Fixed priorities or the bully algorithm** ("highest ID wins"): a slow but alive high-ID node keeps
+  winning and then failing. And priority alone ignores who has the newest log.
+- **An external lock service** (ZooKeeper): that's just moving consensus somewhere else.
+
+### 1.3 "log replication"
+
+**What.** The leader sends its log entries to the followers, and decides when an entry is **committed**
+(safe to apply and to answer the client).
+
+**How:**
+- `sendAppend` sends `AppendEntries(prevLogIndex, prevLogTerm, entries, commitIndex)`.
+- A follower accepts only if its log has an entry at `prevLogIndex` with term `prevLogTerm`. This is the
+  **consistency check**, and by induction it makes logs identical up to that point (Log Matching).
+- On a conflict, the follower deletes the conflicting entry and everything after it, then appends the
+  leader's entries (`mergeEntries`).
+- The leader commits index N when a majority has it **and the entry at N is from the current term**
+  (`maybeAdvanceCommit`, the Figure 8 rule).
+
+**Why:**
+- **Why a majority:** any two majorities overlap in at least one node. A future leader needs a majority
+  of votes, so at least one voter has the entry, and the log check forces the winner to have it too.
+- **Why "current term" only:** Figure 8 shows that an old-term entry stored on a majority can still be
+  overwritten by a later leader. Committing it by counting replicas would lose an acknowledged write. It
+  only becomes safe once an entry of the leader's own term commits on top of it.
+
+**Why not wait for every node?** One slow or dead node would stall every write. A majority is the
+smallest group that is guaranteed to overlap.
+
+### 1.4 "accelerated log backtracking"
+
+**What.** When a follower's log diverges from the leader's, the leader has to find the last point where
+they agree. The basic algorithm moves back **one entry per round trip**. Accelerated backtracking skips
+a whole term's worth of entries per round trip.
+
+**How** (`onAppendEntriesResponse`, thesis §5.3):
+- A rejection carries `conflictTerm` (the follower's term at `prevLogIndex`, or 0 if its log is too short)
+  and `conflictIndex` (the first index of that term in its log, or its last index + 1).
+- The leader then picks the next `nextIndex`:
+  - **log too short** → jump to the follower's end;
+  - **the leader also has entries of `conflictTerm`** → resume right after its own last entry of that term;
+  - **otherwise** → skip the follower's whole run of that term.
+
+```
+leader:    1:t1 2:t1 3:t2 4:t4 5:t4 6:t4
+follower:  1:t1 2:t1 3:t2 4:t3 5:t3 6:t3 7:t3 8:t3
+
+basic:        nextIndex 9 → 8 → 7 → 6 → 5 → 4   (6 round trips)
+accelerated:  reject at 8 says "conflictTerm 3, starts at 4"
+              the leader has no t3 entries → nextIndex = 4   (1 round trip)
+```
+
+**Why.** It was **measured, not assumed**. Decrement-by-one was safe, but under chaos (long partitions
+leave long divergent tails) followers caught up too slowly. The simulator's liveness check ("commits
+resume within 3 s of the faults stopping") failed. With fast backup it passes.
+
+**Why not:**
+- **Binary search** over the log: more round trips, more code, and no gain over term-skipping.
+- **Send the whole log** on any mismatch: correct, but wastes bandwidth.
+- **Skip it entirely**: the paper itself says it may be unnecessary in practice. Here it was necessary,
+  so the evidence decided.
+
+### 1.5 "0 safety violations across 20,000 randomized fault-injection runs"
+
+**What.** 20,000 independent runs of a simulated cluster under random faults. In none of them did any
+safety checker fire.
+
+**How:**
+- Each **seed** determines every random choice in a run: delays, drops, crashes, timeouts and client
+  requests.
+- The checkers run **after every single event**, not only at the end. A violation is reported at the
+  exact step where it happened.
+- "Chaos" mixes faults all the time. "Crash loop" keeps crashing and restarting nodes, often in the
+  middle of a disk write.
+
+**Why.** Consensus bugs live in rare interleavings, such as "a message from term 28 arrives after a crash
+and restart". You can't think of them all and write unit tests for each. Thousands of random runs, with
+checkers that know the rules, find the ones you didn't think of. (Seed 327 is exactly such a case, §4.4.)
+
+**Why not:**
+
+| Alternative | Why not (or: what it would add) |
+|---|---|
+| Only unit tests | They check the cases you thought of. The dangerous ones are the ones you didn't |
+| Jepsen-style tests on real machines | Finds real bugs, but it's slow (minutes per run) and a failure usually can't be replayed exactly. M5 added a smaller version (`kill -9` on real processes) as a complement |
+| TLA+ model checking | Proves the **design** correct for small models, but checks a spec, not this Java code. It would be a good addition, not a replacement |
+
+**Trap.** "0 violations" is **evidence, not proof**. Say *"found no violations in 20,000 runs"*, never
+*"proved correct"*. If they push: *"Random testing can't prove absence of bugs. What gives me
+confidence is that the same checkers caught every bug I planted (§4.3), so I know they can see the kind of bug they're for."*
+
+### 1.6 "6 formal correctness invariants"
+
+**What.** The properties from the Raft paper (Figure 3), plus durability:
+
+| # | Invariant | Plain meaning | Checker |
+|---|---|---|---|
+| 1 | Election Safety | at most one leader per term | `ElectionSafetyChecker` |
+| 2 | Leader Append-Only | a leader never deletes or overwrites its own entries | `LeaderAppendOnlyChecker` |
+| 3 | Log Matching | same index + same term ⇒ same entry and identical logs before it | `LogMatchingChecker` |
+| 4 | Leader Completeness | a committed entry is in every later leader's log | `LeaderCompletenessChecker` |
+| 5 | State Machine Safety | no two nodes apply different commands at the same index | `StateMachineSafetyChecker` |
+| 6 | Durability | a restart recovers exactly what was synced, and no committed entry is lost | `DurabilityChecker` |
+
+Alongside these the gate also checked vote durability, replica-state agreement and liveness.
+
+**How.** The checkers see every node's state after each event. Logs are tracked through
+`TrackedStorage` → `NodeLogTracker` using **prefix hashes**, so comparing two logs is cheap.
+
+**Trap: the word "formal".** It means the invariants are **precisely defined** properties taken from
+the paper. It does **not** mean formal verification (no TLA+ or Coq proofs). If asked, say so
+immediately: *"Formally stated, from Figure 3 of the paper, and checked at runtime, not proven."* A
+safer wording for the resume: **"6 safety invariants from the Raft paper"**.
+
+### 1.7 "under message drops, duplicates, reordering, one-way network partitions and node crashes"
+
+**What and how** (`NetworkConfig`, `FaultConfig`):
+
+| Fault | In the simulator | What it tests |
+|---|---|---|
+| Drops | 5% of messages | retries, heartbeats resending, nextIndex moving only on replies |
+| Duplicates | 2% of messages | handlers must be idempotent: a second AppendEntries or vote reply changes nothing |
+| Reordering | random delay per message, and 1% delayed 10–50× | an old message arriving late (seed 327 was one) |
+| One-way partitions | directed links blocked | A hears B but B doesn't hear A: the nastiest cases (a node keeps starting elections, or a leader can send but never hears acks) |
+| Crashes | random crash and restart, including in the middle of an fsync | durability and recovery |
+
+**Why one-way partitions?** Real networks fail asymmetrically: a misconfigured firewall, a full send
+buffer, a broken NIC queue. Symmetric "cut in half" partitions miss a whole class of bugs.
+
+### Likely follow-ups for bullet 1
+
+| Question | Short answer |
+|---|---|
+| What's a term, and why do you need it? | A logical clock. Every message carries one, and a node seeing a higher term steps down. Terms make stale leaders and stale messages detectable without real clocks |
+| Can two leaders exist at the same time? | Yes, in **different** terms: an old one that hasn't heard the news yet. It can't commit anything, because a majority has moved to the newer term. Never two in the same term |
+| What happens to uncommitted entries when the leader dies? | They may survive (if the new leader has them) or be overwritten. Clients never got "ok" for them, so nothing acknowledged is lost |
+| Why must the leader commit a no-op? | To commit entries from earlier terms safely (the Figure 8 rule needs an entry of its own term) |
+| How do you test something this nondeterministic? | Make it deterministic: a simulator where one seed controls all randomness (§4.1) |
+| Why 3 or 5 nodes, not 4? | 4 still tolerates only 1 failure (a majority is 3) but costs one more machine, and an even count raises the risk of split votes |
+
+---
+
+## 2. Bullet 2: durable storage
+
+> Designed durable distributed storage with a segmented write-ahead log, CRC32C checksums, recovery that
+> truncates half-written records, and atomic snapshot files; survived ~718,000 injected crashes,
+> including 345,000 mid-disk-sync, with no committed data lost.
+
+### 2.1 "segmented write-ahead log"
+
+**What.** An append-only file of records describing every change: save term and vote, append entries,
+truncate, compaction mark. To recover, replay it from the start. "Write-ahead" means the change is on
+disk **before** the node tells anyone about it.
+
+**How** (`FileWalStorage`, `WalRecord`, `WalCodec`):
+- Each `PersistOp` in a `Ready` becomes one record: `SaveHardState`, `Entries`, `Truncate` or
+  `SnapshotMark`.
+- The driver writes all the records for a step, fsyncs **once**, and only then sends messages (rule E1).
+- The log is split into **segment** files (64 MB by default). A new segment starts only right after a
+  successful sync.
+- Old segments are deleted after a snapshot covers them (**checkpoint**).
+- Even a truncate is appended as a record ("delete from index 5"): nothing is ever rewritten in place.
+
+**Why:**
+- **Append-only:** sequential writes are the fastest thing a disk does, and a crash can damage only the
+  end of the file, never the middle.
+- **Segments:** space can be reclaimed by deleting whole old files, instead of rewriting one huge file.
+- **One fsync per step:** fewer, bigger flushes. M6 extended this to one fsync per batch (group commit,
+  14× throughput).
+
+**Why not:**
+
+| Alternative | Why not |
+|---|---|
+| An embedded DB (RocksDB, SQLite) | It hides exactly what the project was meant to teach. It also adds its own write-ahead log, so every write is logged twice |
+| Rewrite a state file on every change | Slow (rewriting everything), and a crash halfway leaves a broken file |
+| One big log file | You can't free space without rewriting it, and recovery always reads all of it |
+
+### 2.2 "CRC32C checksums"
+
+**What.** Each record is stored as `length | CRC32C | payload`. On reading, the CRC is recomputed. A
+mismatch means the bytes are damaged.
+
+**Why:**
+- Without a checksum, half-written or garbage bytes could be replayed as a real log entry, which is
+  silent data corruption.
+- **Why CRC32C specifically:** modern CPUs (x86 SSE4.2, ARMv8) compute it in hardware, and Java's
+  `java.util.zip.CRC32C` uses those instructions, so it costs almost nothing. It detects every error
+  burst up to 32 bits, and it's widely used in storage (iSCSI, ext4 metadata, RocksDB).
+
+**Why not:**
+- **Plain CRC32:** the same idea, but the C (Castagnoli) polynomial has better error detection and has
+  the hardware support.
+- **SHA-256:** a cryptographic hash protects against an attacker. Here the threat is accidents (torn
+  writes, bad sectors), so it would be slower for no benefit.
+
+### 2.3 "recovery that truncates half-written records"
+
+**What.** If the machine crashes during a write, the last record may be only partly on disk: a **torn
+tail**. Recovery detects it (bad length or CRC) and cuts it off, then continues normally.
+
+**How** (`FileWalStorage` recovery):
+- Damage in the **last** segment = a torn tail → cut it off and continue.
+- Damage in any **older** segment = real corruption → **fail-stop** (refuse to start).
+
+This rule is sound only because segments roll right after a successful sync. Only the last segment can
+ever contain unsynced bytes.
+
+**Why is dropping the tail safe?** Those bytes were never successfully fsynced, so by rule E1 the node
+never sent a message or answered a client based on them. Nobody outside knows they existed.
+
+**Why not:**
+- **Refuse to start on any damage:** every ordinary power cut would brick the node.
+- **Skip the bad record and keep reading:** records after a hole would be replayed out of context (for
+  example an append without the truncate before it). Order matters, so stop at the first bad byte.
+
+The mutation `SKIP_TORN_TAIL_CUT` (keep the torn bytes) was caught in 100 of 100 crash-loop seeds.
+
+### 2.4 "atomic snapshot files"
+
+**What.** A snapshot is replaced as a whole: after a crash you find the old one or the new one, never a
+mix.
+
+**How** (`SnapshotStore.saveSteps`):
+1. write `snapshot.snap.tmp`;
+2. **fsync** the temp file;
+3. **rename** it to `snapshot.snap`. Rename is atomic on POSIX file systems;
+4. **fsync the directory**, which makes the rename itself durable.
+
+Plus one ordering rule: the snapshot is durable **before** the log entries it covers are deleted
+(`CompactLog`).
+
+**Why each step:**
+- **Without step 2,** the rename can reach the disk before the data does. A crash then leaves an empty or
+  garbled file under the real name. The mutation `SKIP_SNAPSHOT_DATA_FSYNC` does exactly this; it was
+  caught in 59 of 100 seeds (it needs a crash that happens to lose those unsynced bytes).
+- **Without step 4,** after a crash the directory may still point to the old file. That's not corrupt,
+  but the node would wrongly believe the new one is saved.
+- **Without the ordering rule,** a crash could leave neither the log entries nor the snapshot.
+
+**Why not overwrite the file in place?** A crash halfway destroys both the old and the new version.
+
+### 2.5 "survived ~718,000 injected crashes, including 345,000 mid-disk-sync, with no committed data lost"
+
+**What.** Over the 20,000 gate runs, the simulator crashed nodes 717,558 times. 345,674 of those crashes
+happened **in the middle of an fsync**. Every restart ran real recovery on the real WAL code, and no
+durability check failed.
+
+**How:**
+- Simulated nodes run the real `FileWalStorage` on a `SimDisk`.
+- `SimDisk` models a page cache: **synced bytes survive a crash; unsynced bytes are lost or torn** at a
+  random point.
+- `failNextFsync()` crashes the node during a sync.
+- `DurabilityChecker` checks three things:
+  - (a) each restart recovers **exactly** what was synced;
+  - (b) committed entries are on a majority;
+  - (c) no node at or past the commit term ever deletes a committed entry.
+
+**Why simulate?** You can't pull a real power plug 718,000 times. And a failure found on a real machine
+usually can't be replayed, while a simulated one can, from its seed.
+
+**Trap (be upfront).** These are crashes of a **disk model**, not real power cuts. The model assumes:
+- fsync is honest;
+- synced data stays intact;
+- damage only happens to unsynced bytes.
+
+Real disks can break those assumptions (firmware that lies about fsync, bit rot), and that's what the CRC
+is for, partly. The real-process complement is the M5 `kill -9` test, but that exercises a **process**
+crash, not a power loss (the OS page cache survives a `kill -9`). Say: *"simulated crashes against a
+page-cache disk model, plus kill -9 tests on real processes."*
+
+### Likely follow-ups for bullet 2
+
+| Question | Short answer |
+|---|---|
+| What exactly must be on disk before a node replies? | Its term and vote (before voting) and its log entries (before acknowledging AppendEntries or counting itself in a majority) |
+| What happens if fsync fails? | Fail-stop: the node halts (`NodeHaltedException`). After a failed fsync, the state of the page cache is unknown, so retrying is unsafe (the "fsyncgate" lesson from PostgreSQL, 2018) |
+| Why not keep everything in memory and rely on replication? | If all nodes lose power together (one data centre, one rack), in-memory data is gone. Raft's safety proof assumes votes and log entries survive restarts |
+| How do you know the crash model is right? | `SimDisk` has its own tests, and the mutations prove the model bites: the lying fsync, the torn-tail mutation and the snapshot-fsync mutation are all caught |
+| How long does recovery take? | Proportional to the WAL since the last checkpoint. Snapshots keep it short |
+
+---
+
+## 3. Bullet 3: bounded memory
+
+> Bounded each node's in-memory log to at most 190 entries (previously unbounded) using snapshot-based
+> log compaction and chunked snapshot transfer to lagging followers (~81,000 snapshot installs in
+> testing).
+
+### 3.1 "bounded the in-memory log to at most 190 entries (previously unbounded)"
+
+**What.** Before M3, every write stayed in every node's log forever: in M2 runs logs grew to about 630
+entries, and in principle without limit. With snapshots, the largest log any node held in **any** of the
+20,000 runs was 190 entries.
+
+**How:**
+- The driver takes a snapshot every N applied entries (`maybeSnapshot`, after each batch is applied).
+- In the simulator, N is drawn per node from [40, 80), so nodes snapshot at different points, which
+  exercises more cases.
+- The log then only holds the entries after the snapshot.
+
+**Why it matters:** memory, restart time (less WAL to replay), and disk (old segments are deleted).
+
+**Trap: "190" is not a hard limit.** It's what was **measured** with that snapshot interval. The real
+bound is roughly *snapshot interval + entries not yet applied*, and the second part grows if a node can't
+commit (no majority). Say: *"bounded by the snapshot interval, measured at most 190 entries in the
+tests."*
+
+**Why not:**
+- **Snapshot by time** ("every minute"): log size then depends on traffic.
+- **Snapshot by bytes:** actually the better production choice, since entries vary in size. Entry count
+  was simpler and enough here.
+- **Leader-coordinated snapshots:** not needed. Every node's applied state is identical at a given index,
+  so each node snapshots on its own.
+
+**An honest weakness.** The snapshot serializes the whole KV map on the node's single event-loop thread,
+so the node pauses briefly while it runs. Production systems use copy-on-write or incremental
+snapshots. Mention it before they do.
+
+### 3.2 "snapshot-based log compaction"
+
+**What and how:**
+1. Serialize the state machine at exactly `lastApplied`.
+2. Save it durably (§2.4).
+3. Tell the core (`SnapshotCreated`). The core sets a new **log base** (`resetBase`: entries up to the
+   snapshot are gone, but the base index and term are remembered) and emits `CompactLog`.
+4. The WAL writes a `SnapshotMark`, and a later checkpoint deletes the old segments.
+
+**Why `lastApplied` and not `commitIndex`?** The snapshot is a picture of the state machine, which only
+contains applied entries. If the snapshot claimed a higher index, the committed but unapplied entries
+would be deleted from the log while missing from the snapshot.
+
+**Why keep the base term?** The consistency check needs `prevLogTerm` for the entry just before
+`nextIndex`. If that entry is the last one in the snapshot, its term must still be known.
+
+### 3.3 "chunked snapshot transfer to lagging followers (~81,000 installs)"
+
+**What.** If a follower needs entries the leader has already compacted away, the leader can't send them
+any more. It sends its **snapshot** instead, in chunks (InstallSnapshot, Figure 13).
+
+**How** (`sendSnapshotChunk`, `onInstallSnapshot`):
+- Each chunk carries an **offset**. The follower acknowledges the offset it has reached, and the next
+  chunk continues from there.
+- If the leader has taken a newer snapshot in the meantime, the transfer restarts at offset 0.
+- When it's complete, the follower:
+  - **ignores** it if it's not newer than the follower's own commit index;
+  - otherwise **keeps** its log suffix if it holds the snapshot's last entry (same index and term), or
+    **discards** its whole log;
+  - saves the snapshot durably and resets the state machine from it.
+- The simulator uses 64-byte chunks, so even small snapshots take many chunks and every path runs.
+
+**Why chunks?**
+- Real snapshots can be gigabytes, bigger than any sensible message (gRPC's default limit is 4 MB).
+- With one message, a single loss means resending everything.
+
+**Why not:**
+- **Just keep the log forever** so followers can always catch up: that brings back the unbounded growth.
+- **Let the follower fetch the snapshot over a side channel** (HTTP download): possible, and some systems
+  do it, but it needs a second protocol. Figure 13 keeps it inside Raft.
+
+**Trap: "81,000" is high on purpose.** The simulator uses tiny snapshot intervals and constant crashes,
+so followers fall behind a compaction point all the time. In production, installs are rare. The point of
+the number is that **that path was exercised tens of thousands of times**, not that it happens that often.
+
+The mutation `NAIVE_INSTALL_SNAPSHOT` (installs stale snapshots, or always discards the log) was caught
+in 98 of 100 seeds.
+
+### Likely follow-ups for bullet 3
+
+| Question | Short answer |
+|---|---|
+| Can a snapshot lose data? | Only if it's taken at the wrong index or compaction runs before it's durable. Both are prevented, and both have mutations that are caught |
+| What if the leader crashes mid-transfer? | The new leader starts its own transfer from offset 0. The follower drops the partial one |
+| Why does the follower ignore a snapshot older than its commitIndex? | It already has everything the snapshot contains, so installing it would move its state backwards |
+| Does the snapshot include client sessions? | From M4, yes (format v2). Otherwise a retry after a restore could be applied twice |
+
+---
+
+## 4. Bullet 4: testing
+
+> Wrote a deterministic, seed-replayable simulator and 250 automated tests; mutation testing caught all 7
+> deliberately injected protocol and storage bugs and exposed a commit-rule bug (Raft paper, Figure 8) in
+> my own checker, which I traced and fixed.
+
+### 4.1 "deterministic, seed-replayable simulator"
+
+**What.** The whole cluster (nodes, network, disks, clients and time) runs in **one thread** on **virtual
+time**. One seed drives one random generator that makes every choice. **Same seed ⇒ the exact same run,
+event for event.** `SimulationDeterminismTest` checks that a run's trace hash is identical every time.
+
+**How is that possible?**
+- The protocol core is pure: `step(event) → Ready`. No threads, no clock, no I/O.
+- The simulator feeds it events in an order chosen by the seed and runs the **real** `NodeDriver` and
+  the **real** WAL on a simulated disk.
+- So the simulator tests the production code, not a copy.
+
+**Why.** A consensus bug that shows up once in 10,000 runs is impossible to debug if you can't replay it.
+With seeds, `./gradlew :raft-sim:test -Psim.seed=327` reproduces it exactly, with a trace of every event
+before the failure. Seeds 327 (M3), 4811 (M4) and 3064 (M5) were each debugged this way.
+
+**Why not:**
+- **Real threads and `sleep`s in tests:** flaky, and a failure can't be reproduced.
+- **Black-box testing only (Jepsen):** finds real-world bugs, but slowly and not replayably. It
+  complements the simulator, it doesn't replace it.
+
+The approach is known from FoundationDB (deterministic simulation testing) and TigerBeetle (VOPR).
+Mentioning that shows you know where the idea comes from.
+
+**Trap.** The simulator is deterministic. The **real server is not**: it adds gRPC, threads and real
+disks. The core and driver are the same code, but the glue around them is only covered by the real-process
+tests (M5 `kill -9`).
+
+### 4.2 "250 automated tests"
+
+At the end of M3: unit tests on the pure core (one event in, check the effects), storage tests including
+**property tests** (jqwik: crash at every byte offset of a write and check recovery), state-machine tests,
+and simulator tests (the gate, mutation checks, determinism). `./gradlew build` ran them all in about 20 s.
+By the end of M6 there were 411.
+
+### 4.3 "mutation testing caught all 7 deliberately injected protocol and storage bugs"
+
+**What.** A test that never fails proves nothing. So each checker was shown to catch the bug it's meant
+to catch: one-line bugs are switched on in test runs, and the gate must fail.
+
+**How.** `ProtocolMutation` and `StorageMutation` flags. Each hook is a single line marked
+`// MUTATION (test only)`. Production code never sets them.
+
+| # | Planted bug | What it breaks | Caught by (measured) |
+|---|---|---|---|
+| 1 | `SKIP_UP_TO_DATE_CHECK`: vote without comparing logs (§5.4.1) | a leader without committed entries | Leader Completeness, 97 of 100 |
+| 2 | `COMMIT_OLD_TERM_BY_COUNT`: the Figure 8 bug | an old-term entry committed, then overwritten | Leader Completeness, 11 of 1,000 (batch size 1) |
+| 3 | `TRUNCATE_ON_MATCH`: truncate even when entries match (§5.3) | committed entries deleted by a late message | 100 of 100 (Leader Completeness, replica divergence, apply-order guard) |
+| 4 | Lying fsync: the disk returns without flushing | votes and entries lost on crash | Vote durability 50 of 50, Durability 50 of 50 |
+| 5 | `SKIP_TORN_TAIL_CUT`: recovery keeps the torn bytes | garbage replayed | Durability, 100 of 100 |
+| 6 | `SKIP_SNAPSHOT_DATA_FSYNC`: rename before the data is synced | an empty snapshot after a crash | Durability, 59 of 100 |
+| 7 | `NAIVE_INSTALL_SNAPSHOT`: install stale snapshots or always discard the log | committed entries deleted on a follower | Durability, 98 of 100 |
+
+Plus **control runs** with no mutation, which must show 0 violations: they prove the checkers don't cry
+wolf.
+
+**Know the rates, not just "all caught".** Two need explaining:
+- **Figure 8: 11 of 1,000.** The bug needs a very specific history (an old-term entry on a majority, then
+  a particular leader change). With normal batching the no-op travels together with the old entries and
+  the window never opens (0 of 200), so the test uses `withMaxEntriesPerAppend(1)` to reach it.
+  Designing the fault so the bug is reachable is part of the work.
+- **Snapshot fsync: 59 of 100.** It needs a crash that happens to lose the unsynced snapshot bytes.
+
+**Why planted bugs instead of a mutation tool (PIT)?** Generic tools flip random operators, and most of
+those mutants break something trivial that any test catches. These seven are the bugs real Raft
+implementations have actually had, aimed at specific checkers.
+
+### 4.4 "exposed a commit-rule bug (Raft paper, Figure 8) in my own checker, which I traced and fixed"
+
+Tell this as a story. It's the best one in the project.
+
+1. **The symptom.** The first 5,000-seed gate run failed once (crash loop, 5 nodes, seed 327):
+   *"Durability violated: n5 truncated committed entry 224."*
+2. **Trace it.** I replayed the seed:
+   - Entry 224 (term 27) was on several nodes but not committed. n3, which lacked it, won term 28.
+   - n4 won term 29 and committed 224 through a majority **that didn't include n5**.
+   - n5 crashed and restarted, still at term 27.
+   - A **delayed** term-28 AppendEntries from n3 reached n5. Term 28 is newer than 27, so n5 correctly
+     accepted it and overwrote its 224.
+3. **Diagnosis.** The protocol was right; **my checker was wrong**. It assumed "a committed entry is never
+   deleted by any node that has it". But Raft only guarantees that for nodes that have seen the commit
+   term: a node stuck in an older term can still follow an old leader. That's the Figure 8 lesson: what
+   matters is which terms a node has seen, not just which entries it holds.
+4. **Fix.** Check only nodes whose term is at least the commit term (those follow only leaders that hold
+   the entry, by Leader Completeness). The seed passed, every mutation was still caught at the same rate,
+   and the gate was clean.
+
+**Why it's worth telling:**
+- It shows that testing tools need testing too.
+- It shows the difference between "the code is wrong" and "my understanding of the spec is wrong".
+- It shows the value of a replayable seed.
+- It shows that you checked the fix didn't weaken the checker: the mutation rates stayed the same.
+
+**Trap.** Don't call it "a bug in Raft" or "a bug in my Raft". It was a **false alarm in the checker**.
+Saying it accurately is what makes the story credible.
+
+### Likely follow-ups for bullet 4
+
+| Question | Short answer |
+|---|---|
+| How do you know your checkers are right? | Mutations show they catch real bugs. Control runs show they don't fire on correct code. Seed 327 shows I fix the checker when it's wrong |
+| What does a seed actually control? | Every random choice: delays, drops, duplicates, partitions, crash times, election timeouts, client operations |
+| How long does the gate take? | 2 min 31 s for 20,000 runs at M3, because there's no real I/O or real waiting |
+| What would you add next? | TLA+ for the design, follower reads, membership changes, a multi-machine benchmark |
+| Biggest thing you learned? | Durability ordering (fsync before you speak) and Figure 8: committed means "on a majority **and** safe under any future leader", not just "on a majority" |
+
+---
+
+## 5. If they ask about the current state (end of M6)
+
+| | At M3 (the bullets) | At the end of M6 |
+|---|---|---|
+| Gate | 20,000 runs, 0 violations | 5,000 seeds × 8 configurations = 40,000 runs, 0 violations |
+| Invariants | 1–6 | 1–7 (adds linearizability of what clients saw) |
+| Planted bugs | 7, all caught | 11, all caught |
+| Tests | 250 | 411 |
+| Beyond M3 | | exactly-once writes, ReadIndex reads, PreVote, CheckQuorum, gRPC, a real HTTP server, `kill -9` tests, Docker, group commit (14× write throughput), leader failover p50 199 ms |
+
+## 6. Wording fixes worth considering for the resume
+
+| Current wording | Risk | Safer |
+|---|---|---|
+| "6 formal correctness invariants" | sounds like formal verification | "6 safety invariants from the Raft paper, checked after every event" |
+| "survived ~718,000 injected crashes" | sounds like real crashes | "~718,000 simulated crashes (345,000 mid-fsync)" |
+| "Bounded … to at most 190 entries" | sounds like a hard limit | "kept each node's log under 190 entries (measured)" |
+| "0 safety violations" | fine, if you never say "proved" | keep |
+
+## 7. One-minute pitch
+
+*"I built a Raft-based key-value store from scratch in Java: election, log replication, a write-ahead
+log with crash recovery, and snapshots. The core is a pure function, step(event) returns effects, so
+the same code runs in the server and in a deterministic simulator. The simulator injects drops,
+duplicates, delays, one-way partitions and crashes, including in the middle of a disk sync, and checks
+the Raft safety invariants after every event. 20,000 runs found no violations. To trust that, I planted
+seven known Raft bugs, such as the Figure 8 commit bug and a lying fsync, and the checkers caught all of
+them. The best moment was a failure on seed 327 that turned out to be my checker misunderstanding
+Figure 8. I replayed it, fixed the checker, and confirmed it still caught every bug."*
