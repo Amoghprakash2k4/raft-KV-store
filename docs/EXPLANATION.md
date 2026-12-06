@@ -733,6 +733,27 @@ start of the run. The 300-event trace window is too short to show it, so tempora
 `new Trace(300)` in `Simulation.java`. Then find the crash/restart after which that node came back
 with `currentTerm=0`.
 </details>
+<details><summary>Answer</summary>
+
+**The node that voted twice is n2.** With 3 nodes a leader needs 2 votes. Near t=0, n1 won term 1 with
+its own vote plus **n2's**. n3 can't have been that second vote, because at 9,929 ms n3 runs for term
+1 itself.
+
+**The crash that made it forget** is the one before n2's restart at **9,673 ms** (`n2 start #4
+HardState[currentTerm=0, votedFor=empty]`). With a lying disk, `sync()` saved nothing, so n2 came back
+believing it had never voted in any term.
+
+**The double vote:** at 9,944 ms, n3 asks for votes in term 1 (0 + 1, because its term was lost too).
+n2 sees no vote recorded for term 1 and grants it. n2 has now voted for **n1 and n3 in the same term**,
+so term 1 has two majorities and two leaders.
+
+With the vote checker on, this is caught much earlier: at n2's *first* restart, as "term went backwards
+1 → 0", before the second vote ever happens. That's the point of checking the cause, not only the
+consequence.
+
+*These times come from the M1 run of seed 9 (section 8). Later milestones changed the code (WAL,
+PreVote), so replaying seed 9 today gives a different run.*
+</details>
 
 **Q3. Why does the Election Safety checker keep every term's leader for the whole run? Give a schedule
 that a "current leaders only" checker would miss.**
@@ -3342,71 +3363,112 @@ claim or the code is at fault.
 
 ## 18. Study questions (with answers)
 
+Try each one before reading the answer.
+
 **Q1. Why does dedup happen when an entry is applied, not when the leader receives the request?**
+<details><summary>Answer</summary>
+
 Only applying is deterministic on every replica. When a retry reaches the leader, the first copy may be
 in the log but not yet committed. It might never commit, and a new leader might not have it at all. If
 the leader dropped the retry, a lost first copy would mean the write never happens. At apply time
 everyone sees the same committed sequence and makes the same decision.
+</details>
 
 **Q2. A client's PUT was applied at index 40 and its retry at index 45. Is the log wrong?**
+<details><summary>Answer</summary>
+
 No. Both entries are committed; the second one is answered from the session without executing. The log
 holds requests, not effects.
+</details>
 
 **Q3. Why must the session table be in the snapshot?**
+<details><summary>Answer</summary>
+
 Because a replica restored from a snapshot must make the same dedup decisions as one that applied every
 entry. Without the sessions it would re-execute a retry that the others answer from their sessions, and
 the replicas would diverge (the replica-state checker would catch that: `stateHash` covers sessions).
+</details>
 
 **Q4. ReadIndex step 1: give a concrete history where skipping it returns a stale value.**
+<details><summary>Answer</summary>
+
 Leader L1 commits PUT x=2 at index 10, applies it and acknowledges the client, then crashes before its
 next heartbeat. The followers still have `commitIndex = 9`. F1 becomes leader with `commitIndex = 9`.
 A read arrives before F1's no-op commits; with step 1 skipped, `readIndex = 9`, the round succeeds, and
 F1 answers the old x. The client that saw "x=2 done" earlier now reads the old value.
+</details>
 
 **Q5. Why does a *rejected* AppendEntries still count as a leadership ack for reads?**
+<details><summary>Answer</summary>
+
 The follower answered in our term, so it hasn't moved to a higher term: it accepts us as leader of this
 term. The log mismatch is about replication, not leadership.
+</details>
 
 **Q6. Why must the heartbeat be sent *after* the read arrived?**
+<details><summary>Answer</summary>
+
 An ack to an earlier heartbeat only proves we were leader *then*. A newer leader may have been elected
 and committed writes between that ack and the read's arrival. The read round number makes "sent after"
 checkable: the read needs echoes of its round or a later one.
+</details>
 
 **Q7. Why is the lease approach unsafe without clock assumptions?**
+<details><summary>Answer</summary>
+
 The lease says "nobody else can be leader until time T". If the leader's clock runs slow or the process
 pauses, it may believe it's before T when a new leader already exists. ReadIndex asks the followers
 instead of the clock.
+</details>
 
 **Q8. SKIP_DEDUP passed every replica checker. Why?**
+<details><summary>Answer</summary>
+
 Every replica re-executes the duplicate in the same way, so the logs, the applied entries and the states
 still agree. Replicas agreeing with each other isn't the same as the system being correct for clients.
 Only the client history shows that a write took effect twice.
+</details>
 
 **Q9. The checker treats unanswered operations as "may or may not have happened". Why is that the only
 correct choice?**
+<details><summary>Answer</summary>
+
 The client never learned the outcome. A lost reply looks exactly like a lost request. Assuming "it
 happened" or "it didn't" would report false violations for histories a correct system can produce.
+</details>
 
 **Q10. Why can the checker split the history by key?**
+<details><summary>Answer</summary>
+
 Linearizability is local (Herlihy & Wing): a history is linearizable if and only if the sub-history of
 each object is. Our objects are the keys. Splitting turns one huge search into many small ones.
+</details>
 
 **Q11. What would break if two clients used the same clientId?**
+<details><summary>Answer</summary>
+
 Their seqs would collide: client A's seq 5 would be answered with client B's saved reply for seq 5, or
 marked Stale. That is why RegisterClient exists in the thesis, and why we'd use random 64-bit ids in
 production (K2).
+</details>
 
 **Q12. Seed 4811: why may a rejection carry no read-round echo, while a rejection in the current term
 must carry one?**
+<details><summary>Answer</summary>
+
 A current-term rejection (log mismatch) answers a request of the same term: it proves the follower
 accepted this leader's term after the round was sent. A stale-term rejection answers a request of an
 *older* term but is stamped with the follower's *newer* term. The echoed number belongs to the old term's
 counter, so the leader would compare numbers from two different counters.
+</details>
 
 **Q13. Could a client accept a `Stale` reply?**
+<details><summary>Answer</summary>
+
 Not with one request in flight: `Stale` answers a seq *older* than the last executed one, and a
 client's current seq is always its newest. It can only reach an older attempt, which the client
 ignores. The checker treats a recorded `Stale` as a violation, so a client bug here would be caught.
+</details>
 
 ## 19. Glossary additions
 

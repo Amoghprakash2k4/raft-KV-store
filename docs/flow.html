@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raft KV: request to response</title>
+<meta name="description" content="Every hop a write and a read take through a Raft key-value store written from scratch in Java 21: HTTP, mailbox, event loop, WAL and fsync, gRPC, commit, apply, election, snapshots, crash recovery and the deterministic simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#ececea);--plane:light-dark(#e6e6e2,#2b2b29);--mute:light-dark(#5d5d58,#a6a6a0);--rule:light-dark(#d8d8d4,#3a3a37);--acc:#ffe600}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{padding-bottom:18px}
+.crumbs{font-size:14px;color:var(--mute);margin:0 0 18px}
+.crumbs a{color:var(--ink)}
+h1{font-weight:500;font-size:clamp(32px,4.4vw,48px);line-height:1.05;margin:0 0 14px;text-wrap:balance;max-width:20ch}
+h2{font-weight:500;font-size:clamp(24px,2.6vw,32px);line-height:1.1;margin:0 0 10px;text-wrap:balance}
+h3{font-size:17px;margin:26px 0 6px}
+p{max-width:70ch;margin:0 0 12px}
+.lede{font-size:18px;color:var(--mute);max-width:64ch}
+nav.scroll{display:flex;gap:6px;flex-wrap:nowrap;padding:10px max(5vw,16px);border-block:1px solid var(--rule);background:var(--bg)}
+nav.scroll a{color:var(--ink);text-decoration:none;padding:9px 12px;border-radius:4px;font-size:14px;white-space:nowrap;min-height:40px;display:inline-flex;align-items:center}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--plane);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+section{border-top:1px solid var(--rule)}
+figure{margin:18px 0 8px}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:80ch}
+.wide{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.wide svg{min-width:860px}
+code{font:13.5px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--plane);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+pre{background:var(--plane);padding:12px 14px;border-radius:4px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:700;font-size:14px;border-bottom:2px solid var(--ink)}
+td.n{width:2.4em;font-weight:700}
+.steps{counter-reset:s;list-style:none;padding:0;margin:14px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:4px 28px}
+.steps li{padding:6px 0 6px 38px;position:relative;font-size:15px}
+.steps li b{display:block;font-size:15px}
+.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:7px;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:12px;font-weight:700;display:grid;place-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0}
+.chip{background:var(--plane);padding:10px 14px;border-radius:4px;font-size:15px}
+.chip.y{background:var(--acc);color:#111;font-weight:700}
+.arr{color:var(--mute)}
+.note{border-left:4px solid var(--acc);padding:8px 14px;background:var(--plane);border-radius:0 4px 4px 0;max-width:80ch;margin:14px 0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px 40px}
+.bx{fill:var(--plane);stroke:currentColor;stroke-width:1.2}
+.fr{fill:none;stroke:currentColor;stroke-width:1.2;stroke-dasharray:5 4;opacity:.7}
+.ln{stroke:currentColor;stroke-width:1.5;fill:none}
+.dash{stroke-dasharray:6 4}
+.ll{stroke:currentColor;stroke-width:1;opacity:.35;stroke-dasharray:3 4}
+.ac{fill:var(--acc);stroke:#111;stroke-width:1.2}
+svg text{fill:currentColor;font:12.5px "Hanken Grotesk",system-ui,sans-serif}
+svg text.b{font-weight:700;font-size:13.5px}
+svg text.s{font-size:11.5px;fill:var(--mute)}
+svg text.k{fill:#111}
+svg text.lb{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.bd circle{fill:var(--ink)}.bd text{fill:var(--bg);font-size:11px;font-weight:700}
+@media(max-width:600px){body{font-size:16px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;font-weight:700;font-size:12px;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band"><div class="wrap">
+  <p class="crumbs"><a href="./">Raft KV Store</a> · <a href="https://github.com/Amoghprakash2k4/Distributed-Raft-based-KV-store">Source on GitHub</a></p>
+  <h1>One PUT, from the client to the answer</h1>
+  <p class="lede">Every hop a write and a read take through the Raft KV store: HTTP, the mailbox, the event loop, the driver and the pure core, the WAL and its single fsync, gRPC to the followers, commit, apply, and the reply. Then leader election, PreVote, snapshots, crash recovery, and the same code inside the simulator with its trackers and checkers. Class and method names are the repository's own.</p>
+</div></header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#map">The map</a><a href="#write">Write, step by step</a><a href="#batch">Inside one batch</a><a href="#follower">On a follower</a><a href="#reply">Commit and reply</a><a href="#client">The client</a><a href="#read">A read</a><a href="#election">Leader election</a><a href="#prevote">PreVote</a><a href="#snapshot">Snapshots</a><a href="#recovery">Crash recovery</a><a href="#threads">Threads</a><a href="#fail">When things fail</a><a href="#sim">The simulator</a>
+</nav>
+
+<section class="band" id="map"><div class="wrap">
+  <h2>The map: who is wired to whom</h2>
+  <p>Three nodes, each its own JVM. Every input to a node, from any thread, becomes an item in <b>one mailbox</b>. <b>One event-loop thread</b> takes items out and is the only thread that touches the driver, the core, the log and the state machine. That is why there are no locks.</p>
+  <figure class="wide">
+  <svg viewBox="0 0 1200 590" role="img" aria-label="Map of a 3-node cluster: the client talks HTTP to the leader's ClientApi; HTTP, ticker and gRPC threads feed one mailbox; one event-loop thread runs the driver, core and state machine; the driver writes the WAL and sends through GrpcTransport to two followers, whose replies come back through GrpcPeerServer into the mailbox.">
+    <defs><marker id="mA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <rect class="bx" x="20" y="70" width="150" height="110" rx="4"/>
+    <text class="b" x="95" y="105" text-anchor="middle">Client</text>
+    <text x="95" y="127" text-anchor="middle">HttpClusterClient</text>
+    <text x="95" y="146" text-anchor="middle">ClientSession</text>
+    <text class="s" x="95" y="165" text-anchor="middle">clientId, seq</text>
+    <rect class="fr" x="205" y="20" width="660" height="525" rx="6"/>
+    <text class="b" x="222" y="45">Leader n1 · one JVM process</text>
+    <rect class="bx" x="230" y="70" width="190" height="70" rx="4"/>
+    <text class="b" x="325" y="98" text-anchor="middle">ClientApi</text>
+    <text class="s" x="325" y="118" text-anchor="middle">HTTP threads · :8081</text>
+    <rect class="bx" x="230" y="165" width="190" height="55" rx="4"/>
+    <text class="b" x="325" y="189" text-anchor="middle">Ticker thread</text>
+    <text class="s" x="325" y="207" text-anchor="middle">a Tick every 10 ms</text>
+    <rect class="bx" x="230" y="245" width="190" height="70" rx="4"/>
+    <text class="b" x="325" y="273" text-anchor="middle">GrpcPeerServer</text>
+    <text class="s" x="325" y="293" text-anchor="middle">gRPC threads · peer port</text>
+    <rect class="bx" x="450" y="70" width="100" height="245" rx="4"/>
+    <text class="b" x="500" y="180" text-anchor="middle">Mailbox</text>
+    <text class="s" x="500" y="199" text-anchor="middle">one queue</text>
+    <text class="s" x="500" y="215" text-anchor="middle">50,000 items</text>
+    <line class="ln" x1="420" y1="105" x2="448" y2="105" marker-end="url(#mA)"/>
+    <line class="ln" x1="420" y1="192" x2="448" y2="192" marker-end="url(#mA)"/>
+    <line class="ln" x1="420" y1="280" x2="448" y2="280" marker-end="url(#mA)"/>
+    <rect class="fr" x="580" y="70" width="265" height="345" rx="6"/>
+    <text class="s" x="596" y="90">thread raft-loop-n1</text>
+    <rect class="bx" x="597" y="102" width="230" height="55" rx="4"/>
+    <text class="b" x="712" y="126" text-anchor="middle">NodeDriver</text>
+    <text class="s" x="712" y="145" text-anchor="middle">persist → fsync → send → apply → notify</text>
+    <rect class="bx" x="597" y="190" width="230" height="62" rx="4"/>
+    <text class="b" x="712" y="215" text-anchor="middle">RaftNodeCore</text>
+    <text class="s" x="712" y="235" text-anchor="middle">pure: step(event) → Ready</text>
+    <rect class="bx" x="597" y="300" width="230" height="58" rx="4"/>
+    <text class="b" x="712" y="325" text-anchor="middle">KvStateMachine</text>
+    <text class="s" x="712" y="344" text-anchor="middle">data + client sessions</text>
+    <line class="ln" x1="690" y1="157" x2="690" y2="188" marker-end="url(#mA)"/>
+    <line class="ln" x1="735" y1="190" x2="735" y2="159" marker-end="url(#mA)"/>
+    <path class="ln" d="M827,140 H838 V329 H829" marker-end="url(#mA)"/>
+    <line class="ln" x1="550" y1="129" x2="595" y2="129" marker-end="url(#mA)"/>
+    <rect class="ac" x="580" y="445" width="125" height="85" rx="4"/>
+    <text class="b k" x="642" y="474" text-anchor="middle">FileWalStorage</text>
+    <text class="k" x="642" y="494" text-anchor="middle">WAL + snapshot</text>
+    <text class="k" x="642" y="513" text-anchor="middle">1 fsync per batch</text>
+    <rect class="bx" x="720" y="445" width="125" height="85" rx="4"/>
+    <text class="b" x="782" y="474" text-anchor="middle">GrpcTransport</text>
+    <text class="s" x="782" y="494" text-anchor="middle">a queue and a</text>
+    <text class="s" x="782" y="511" text-anchor="middle">sender per peer</text>
+    <line class="ln" x1="642" y1="415" x2="642" y2="443" marker-end="url(#mA)"/>
+    <line class="ln" x1="782" y1="415" x2="782" y2="443" marker-end="url(#mA)"/>
+    <rect class="fr" x="905" y="40" width="275" height="225" rx="6"/>
+    <text class="b" x="920" y="64">Follower n2</text>
+    <rect class="fr" x="905" y="300" width="275" height="225" rx="6"/>
+    <text class="b" x="920" y="324">Follower n3</text>
+    <g>
+      <rect class="bx" x="922" y="78" width="240" height="32" rx="3"/><text x="1042" y="99" text-anchor="middle">GrpcPeerServer → mailbox</text>
+      <rect class="bx" x="922" y="118" width="240" height="32" rx="3"/><text x="1042" y="139" text-anchor="middle">loop: driver → core</text>
+      <rect class="ac" x="922" y="158" width="240" height="32" rx="3"/><text class="k" x="1042" y="179" text-anchor="middle">append to its WAL + fsync</text>
+      <rect class="bx" x="922" y="198" width="240" height="32" rx="3"/><text x="1042" y="219" text-anchor="middle">then reply: AppendEntriesResponse</text>
+    </g>
+    <g>
+      <rect class="bx" x="922" y="338" width="240" height="32" rx="3"/><text x="1042" y="359" text-anchor="middle">GrpcPeerServer → mailbox</text>
+      <rect class="bx" x="922" y="378" width="240" height="32" rx="3"/><text x="1042" y="399" text-anchor="middle">loop: driver → core</text>
+      <rect class="ac" x="922" y="418" width="240" height="32" rx="3"/><text class="k" x="1042" y="439" text-anchor="middle">append to its WAL + fsync</text>
+      <rect class="bx" x="922" y="458" width="240" height="32" rx="3"/><text x="1042" y="479" text-anchor="middle">then reply: AppendEntriesResponse</text>
+    </g>
+    <path class="ln" d="M845,470 C875,470 870,95 920,95" marker-end="url(#mA)"/>
+    <path class="ln" d="M845,490 C880,490 880,355 920,355" marker-end="url(#mA)"/>
+    <path class="ln dash" d="M922,214 H888 V560 H325 V318" marker-end="url(#mA)"/>
+    <path class="ln dash" d="M922,474 H888"/>
+    <text class="lb" x="600" y="578" text-anchor="middle">AppendEntriesResponse over gRPC, back into the leader's mailbox</text>
+    <line class="ln" x1="170" y1="95" x2="228" y2="95" marker-end="url(#mA)"/>
+    <line class="ln dash" x1="230" y1="128" x2="172" y2="128" marker-end="url(#mA)"/>
+    <g class="bd"><circle cx="199" cy="82" r="10"/><text x="199" y="86" text-anchor="middle">1</text></g>
+    <g class="bd"><circle cx="434" cy="91" r="10"/><text x="434" y="95" text-anchor="middle">2</text></g>
+    <g class="bd"><circle cx="572" cy="115" r="10"/><text x="572" y="119" text-anchor="middle">3</text></g>
+    <g class="bd"><circle cx="672" cy="173" r="10"/><text x="672" y="177" text-anchor="middle">4</text></g>
+    <g class="bd"><circle cx="624" cy="429" r="10"/><text x="624" y="433" text-anchor="middle">5</text></g>
+    <g class="bd"><circle cx="874" cy="250" r="10"/><text x="874" y="254" text-anchor="middle">6</text></g>
+    <g class="bd"><circle cx="1170" cy="174" r="10"/><text x="1170" y="178" text-anchor="middle">7</text></g>
+    <g class="bd"><circle cx="340" cy="545" r="10"/><text x="340" y="549" text-anchor="middle">8</text></g>
+    <g class="bd"><circle cx="852" cy="300" r="10"/><text x="852" y="304" text-anchor="middle">9</text></g>
+    <g class="bd"><circle cx="199" cy="143" r="10"/><text x="199" y="147" text-anchor="middle">10</text></g>
+  </svg>
+  <figcaption>Solid arrows: the request going in. Dashed: answers coming back. Yellow: the only places data becomes durable (fsync). Followers are drawn compactly; inside they are the same as the leader.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><b>Client sends</b>The client encodes <code>KvRequest(clientId, seq, PUT x=1)</code> with <code>KvCodec</code> and POSTs the bytes to <code>/v1/write</code>.</li>
+    <li><b>Into the mailbox</b><code>ClientApi</code> calls <code>RaftServer.write</code>, which offers an input to the mailbox and returns a <code>CompletableFuture</code>.</li>
+    <li><b>The loop drains</b>The loop thread takes everything waiting (up to 256) and hands it to <code>NodeDriver.handleBatch</code>.</li>
+    <li><b>The core decides</b>For each event, <code>core.step(event)</code> returns a <code>Ready</code>: what to persist, send, apply and tell clients.</li>
+    <li><b>Durable</b>The driver writes every persist op to the WAL, then calls <strong>one fsync</strong> for the whole batch.</li>
+    <li><b>Replicate</b>Only after the fsync, the AppendEntries messages go to each peer's queue in <code>GrpcTransport</code>.</li>
+    <li><b>Followers persist</b>Each follower appends the entry, fsyncs its own WAL, and only then replies.</li>
+    <li><b>Replies return</b>Responses arrive on gRPC threads and become mailbox items on the leader.</li>
+    <li><b>Commit and apply</b>A majority has the entry, so the core advances <code>commitIndex</code>; the driver applies it to <code>KvStateMachine</code>.</li>
+    <li><b>Answer</b>The driver's outcome completes the future; <code>ClientApi</code> replies 200 with the result bytes.</li>
+  </ol>
+</div></section>
+
+<section class="band" id="write"><div class="wrap">
+  <h2>A write, step by step in time</h2>
+  <p>The same PUT as a timeline. Each vertical line is one component; time runs down. Entry #42 in term 3 is the example.</p>
+  <figure class="wide">
+  <svg viewBox="0 0 1220 910" role="img" aria-label="Sequence of a write: the client posts to ClientApi; the mailbox gives the event to the driver; the core appends entry 42 and returns a Ready; the driver writes the WAL and fsyncs once, then sends AppendEntries; both followers append and fsync and reply; the core commits 42; the driver applies it and completes the future; ClientApi answers 200; the next AppendEntries carries leaderCommit 42 so followers apply too.">
+    <defs><marker id="mB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <g>
+      <rect class="bx" x="10" y="16" width="120" height="40" rx="4"/><text class="b" x="70" y="41" text-anchor="middle">Client</text>
+      <rect class="bx" x="155" y="16" width="120" height="40" rx="4"/><text class="b" x="215" y="41" text-anchor="middle">ClientApi</text>
+      <rect class="bx" x="300" y="16" width="130" height="40" rx="4"/><text class="b" x="365" y="41" text-anchor="middle">Loop + driver</text>
+      <rect class="bx" x="455" y="16" width="120" height="40" rx="4"/><text class="b" x="515" y="41" text-anchor="middle">Core</text>
+      <rect class="ac" x="600" y="16" width="120" height="40" rx="4"/><text class="b k" x="660" y="41" text-anchor="middle">WAL (disk)</text>
+      <rect class="bx" x="745" y="16" width="120" height="40" rx="4"/><text class="b" x="805" y="41" text-anchor="middle">GrpcTransport</text>
+      <rect class="bx" x="900" y="16" width="120" height="40" rx="4"/><text class="b" x="960" y="41" text-anchor="middle">Follower n2</text>
+      <rect class="bx" x="1060" y="16" width="120" height="40" rx="4"/><text class="b" x="1120" y="41" text-anchor="middle">Follower n3</text>
+    </g>
+    <g>
+      <line class="ll" x1="70" y1="56" x2="70" y2="895"/><line class="ll" x1="215" y1="56" x2="215" y2="895"/>
+      <line class="ll" x1="365" y1="56" x2="365" y2="895"/><line class="ll" x1="515" y1="56" x2="515" y2="895"/>
+      <line class="ll" x1="660" y1="56" x2="660" y2="895"/><line class="ll" x1="805" y1="56" x2="805" y2="895"/>
+      <line class="ll" x1="960" y1="56" x2="960" y2="895"/><line class="ll" x1="1120" y1="56" x2="1120" y2="895"/>
+    </g>
+    <line class="ln" x1="70" y1="100" x2="213" y2="100" marker-end="url(#mB)"/><text class="lb" x="142" y="92" text-anchor="middle">POST /v1/write</text>
+    <line class="ln" x1="215" y1="140" x2="363" y2="140" marker-end="url(#mB)"/><text class="lb" x="290" y="132" text-anchor="middle">mailbox.offer</text>
+    <line class="ln" x1="365" y1="180" x2="513" y2="180" marker-end="url(#mB)"/><text class="lb" x="440" y="172" text-anchor="middle">step(ProposeCommand)</text>
+    <rect class="bx" x="440" y="198" width="150" height="30" rx="3"/><text x="515" y="218" text-anchor="middle">append #42, term 3</text>
+    <line class="ln dash" x1="515" y1="262" x2="367" y2="262" marker-end="url(#mB)"/><text class="lb" x="440" y="254" text-anchor="middle">Ready</text>
+    <text class="s lb" x="440" y="282" text-anchor="middle">persist, messages, ProposalAccepted</text>
+    <line class="ln" x1="365" y1="315" x2="658" y2="315" marker-end="url(#mB)"/><text class="lb" x="512" y="307" text-anchor="middle">append WAL record (CRC32C)</text>
+    <line class="ln" x1="365" y1="355" x2="658" y2="355" marker-end="url(#mB)"/>
+    <rect class="ac" x="452" y="333" width="122" height="18" rx="3"/><text class="k" x="513" y="347" text-anchor="middle">ONE fsync</text>
+    <line class="ln" x1="365" y1="395" x2="803" y2="395" marker-end="url(#mB)"/><text class="lb" x="585" y="387" text-anchor="middle">send AppendEntries ×2 (only after the fsync)</text>
+    <line class="ln" x1="805" y1="430" x2="958" y2="430" marker-end="url(#mB)"/><text class="lb" x="882" y="422" text-anchor="middle">gRPC stream</text>
+    <line class="ln" x1="805" y1="455" x2="1118" y2="455" marker-end="url(#mB)"/><text class="lb" x="1040" y="447" text-anchor="middle">gRPC stream</text>
+    <rect class="ac" x="895" y="478" width="130" height="30" rx="3"/><text class="k" x="960" y="498" text-anchor="middle">append + fsync</text>
+    <rect class="ac" x="1055" y="478" width="130" height="30" rx="3"/><text class="k" x="1120" y="498" text-anchor="middle">append + fsync</text>
+    <line class="ln dash" x1="960" y1="545" x2="367" y2="545" marker-end="url(#mB)"/><text class="lb" x="662" y="537" text-anchor="middle">AppendEntriesResponse(success, matchIndex 42) → mailbox</text>
+    <line class="ln dash" x1="1120" y1="565" x2="367" y2="565" marker-end="url(#mB)"/>
+    <line class="ln" x1="365" y1="600" x2="513" y2="600" marker-end="url(#mB)"/><text class="lb" x="440" y="592" text-anchor="middle">step(response)</text>
+    <rect class="bx" x="430" y="618" width="170" height="30" rx="3"/><text x="515" y="638" text-anchor="middle">majority → commit 42</text>
+    <line class="ln dash" x1="515" y1="682" x2="367" y2="682" marker-end="url(#mB)"/><text class="lb" x="440" y="674" text-anchor="middle">Ready.toApply = [#42]</text>
+    <rect class="bx" x="280" y="700" width="170" height="30" rx="3"/><text x="365" y="720" text-anchor="middle">apply → KvStateMachine</text>
+    <line class="ln dash" x1="365" y1="765" x2="217" y2="765" marker-end="url(#mB)"/><text class="lb" x="290" y="757" text-anchor="middle">future.complete(Ok)</text>
+    <line class="ln dash" x1="215" y1="805" x2="72" y2="805" marker-end="url(#mB)"/><text class="lb" x="142" y="797" text-anchor="middle">200 + result bytes</text>
+    <line class="ln" x1="365" y1="845" x2="803" y2="845" marker-end="url(#mB)"/><text class="lb" x="585" y="837" text-anchor="middle">next AppendEntries: leaderCommit = 42</text>
+    <line class="ln" x1="805" y1="875" x2="1118" y2="875" marker-end="url(#mB)"/><text class="lb" x="962" y="867" text-anchor="middle">followers apply #42 too</text>
+  </svg>
+  <figcaption>Nothing leaves the leader before its fsync, and no follower replies before its own fsync. That ordering is decision E1, and the SEND_BEFORE_SYNC mutation proves the simulator notices when it is broken. The leader needs only one follower's reply for a majority of 3.</figcaption>
+  </figure>
+
+  <h3>Every step, with its thread and its code</h3>
+  <table class="stack">
+    <thead><tr><th>#</th><th>Thread</th><th>Code</th><th>What happens</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1</td><td>client</td><td><code>ClientSession.nextWrite</code>, <code>KvCodec.encode</code></td><td>Build <code>KvRequest(clientId, seq+1, PUT x=1)</code>, 28 bytes for PUT x=1. Send to the guessed leader.</td></tr>
+      <tr><td class="n">2</td><td>HTTP</td><td><code>ClientApi.binary</code> → <code>RaftServer.write</code></td><td>Read the body, create a request id and a future. <code>submit</code> offers an input to the mailbox; if it is full the client gets 503 "overloaded".</td></tr>
+      <tr><td class="n">3</td><td>HTTP</td><td><code>ClientApi.await</code></td><td>The HTTP thread waits on the future, at most <code>RAFT_REQUEST_TIMEOUT_MS</code> (3,000 ms), then answers 504.</td></tr>
+      <tr><td class="n">4</td><td>loop</td><td><code>RaftServer.runLoop</code></td><td><code>mailbox.poll</code> takes the first input, <code>drainTo</code> up to 255 more. Each input becomes an event; for a write the loop first stores the future in <code>waiting</code>, then makes <code>Event.ProposeCommand(id, bytes)</code>.</td></tr>
+      <tr><td class="n">5</td><td>loop</td><td><code>NodeDriver.handleBatch</code></td><td>Steps the core once per event, in order (next section).</td></tr>
+      <tr><td class="n">6</td><td>loop</td><td><code>RaftNodeCore.onPropose</code></td><td>Leader: <code>appendAsLeader</code> makes <code>LogEntry(42, term 3, Command(bytes))</code>, adds <code>PersistOp.AppendEntries</code>, a notice <code>ProposalAccepted(id, 42, 3)</code>, and AppendEntries for every peer (<code>broadcastAppend</code>). Not the leader: <code>ProposalRejected(id, leaderHint)</code>.</td></tr>
+      <tr><td class="n">7</td><td>loop</td><td><code>NodeDriver.persist</code> → <code>FileWalStorage.append</code></td><td>One WAL record <code>[length | crc32c | type | payload]</code> appended to the current segment. Not durable yet.</td></tr>
+      <tr><td class="n">8</td><td>loop</td><td><code>storage.sync()</code></td><td>One fsync for the whole batch (Java <code>force(true)</code>, F_FULLFSYNC on macOS, about 3 ms). A failure halts the node with nothing sent.</td></tr>
+      <tr><td class="n">9</td><td>loop</td><td><code>transport.send</code> → <code>PeerLink.queue.offer</code></td><td>Never blocks: a full per-peer queue drops the message and counts it (<code>raft_transport_dropped_total</code>).</td></tr>
+      <tr><td class="n">10</td><td>raft-send-n2</td><td><code>ProtoMapping.toProto</code>, stream <code>onNext</code></td><td>The peer's own sender thread converts the record to protobuf and writes it to a long-lived gRPC stream, waiting while <code>isReady()</code> is false; reconnects every 100 ms if the peer is down.</td></tr>
+      <tr><td class="n">11</td><td>n2 gRPC, n2 loop</td><td><code>GrpcPeerServer</code> → <code>onPeerMessage</code> → <code>onAppendEntries</code></td><td>The follower turns protobuf back into a record and offers it to its mailbox; its loop runs the same driver and core (see "On a follower").</td></tr>
+      <tr><td class="n">12</td><td>leader gRPC, loop</td><td><code>onAppendEntriesResponse</code></td><td>Records the follower's <code>matchIndex</code> and read-round echo, then <code>maybeAdvanceCommit</code>.</td></tr>
+      <tr><td class="n">13</td><td>loop</td><td><code>maybeAdvanceCommit</code></td><td>Highest N with <code>term(N) == currentTerm</code> held by a majority (leader included): <code>commitIndex = N</code> (the Figure 8 rule).</td></tr>
+      <tr><td class="n">14</td><td>loop</td><td><code>NodeDriver.apply</code> → <code>KvStateMachine.apply</code></td><td>Decode, session check (a duplicate seq returns the saved reply), execute, save the reply. The pending proposal at 42 has term 3, the same as the entry's, so <code>ProposalOutcome.Committed</code>.</td></tr>
+      <tr><td class="n">15</td><td>loop → HTTP</td><td><code>RaftServer</code> outcome mapping → <code>ClientApi</code></td><td><code>Committed → ClientReply.Ok</code>; the future completes, and the waiting HTTP thread writes 200 and the result bytes (TCP_NODELAY on).</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="band" id="batch"><div class="wrap">
+  <h2>Inside one batch: the Ready order</h2>
+  <p><code>step(event)</code> handles exactly one event and returns one <code>Ready</code>. Group commit lets the driver handle everything that was waiting at once, with a single fsync (<code>NodeDriver.handleBatch</code>).</p>
+  <div class="chips" role="list" aria-label="Order of work in one batch">
+    <span class="chip" role="listitem">step(e1) … step(eN)</span><span class="arr">→</span>
+    <span class="chip" role="listitem">write every PersistOp</span><span class="arr">→</span>
+    <span class="chip y" role="listitem">ONE fsync</span><span class="arr">→</span>
+    <span class="chip" role="listitem">send every message</span><span class="arr">→</span>
+    <span class="chip" role="listitem">restore snapshot, apply entries, notify, in event order</span><span class="arr">→</span>
+    <span class="chip" role="listitem">maybe take a snapshot</span>
+  </div>
+  <div class="two">
+    <div>
+      <h3>The six parts of a Ready</h3>
+      <table class="stack">
+        <thead><tr><th>Field</th><th>The driver</th></tr></thead>
+        <tbody>
+          <tr><td><code>persist</code></td><td>writes to the WAL, then fsyncs</td></tr>
+          <tr><td><code>messages</code></td><td>sends to peers, after the fsync</td></tr>
+          <tr><td><code>snapshotToRestore</code></td><td>replaces the state machine (a snapshot from the leader)</td></tr>
+          <tr><td><code>toApply</code></td><td>applies committed entries in index order</td></tr>
+          <tr><td><code>notices</code></td><td>tracks proposals, rejects, releases reads</td></tr>
+          <tr><td><code>softState</code></td><td>role, term, leader for <code>/status</code> and metrics</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h3>Why stepping e2 before e1 is synced is safe</h3>
+      <p>The core never reads storage (D1): it keeps its own in-memory log and already assumes its writes will land. Nothing leaves the node until the one fsync that covers every event in the batch. If that fsync fails, the node halts and its memory dies with the process; on restart a new core is rebuilt only from disk.</p>
+      <p>Between batches, <code>maybeSnapshot</code> runs: every <code>snapshotEvery</code> applied entries the driver saves <code>snapshot.snap</code> durably, then tells the core (<code>SnapshotCreated</code>), which compacts its log and emits <code>CompactLog</code> (a SnapshotMark in the WAL).</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="follower"><div class="wrap">
+  <h2>On a follower</h2>
+  <p>A follower runs the very same classes. Its gRPC thread hands the message to its mailbox, and its loop thread runs <code>RaftNodeCore.onAppendEntries</code>:</p>
+  <ol class="steps">
+    <li><b>Term check</b>An older term is rejected at once (with no read-round echo: the seed 4811 fix). A current leader is remembered with <code>followLeader</code>, which is where leader hints come from.</li>
+    <li><b>Log match</b>Does my log hold <code>prevLogIndex</code> with <code>prevLogTerm</code>? No: reject with fast-backup hints (<code>conflictTerm</code>, <code>conflictIndex</code>). Entries inside my snapshot are skipped, never truncated.</li>
+    <li><b>Append</b>Truncate a conflicting suffix if there is one, append the new entries; each change is a <code>PersistOp</code>.</li>
+    <li><b>Commit</b><code>commitIndex = min(leaderCommit, index of the last new entry)</code>; newly committed entries go into <code>toApply</code>.</li>
+    <li><b>Persist, then reply</b>The response sits in the same Ready, so it leaves only after the follower's own fsync: <code>AppendEntriesResponse(success, matchIndex, readRound)</code>.</li>
+    <li><b>Apply</b>When a later AppendEntries raises <code>leaderCommit</code>, the follower applies the same entries in the same order, so every replica ends in the same state.</li>
+  </ol>
+</div></section>
+
+<section class="band" id="reply"><div class="wrap">
+  <h2>Commit, apply and the reply</h2>
+  <p>The driver remembers each accepted proposal by index (<code>pendingByIndex: index → (proposalId, term)</code>). At apply time the entry's term decides whose entry it is: Log Matching says the same index and term means the same entry.</p>
+  <table class="stack">
+    <thead><tr><th>Driver outcome</th><th>When</th><th>Server reply</th><th>HTTP</th></tr></thead>
+    <tbody>
+      <tr><td><code>Committed</code></td><td>applied, and the term matches</td><td><code>Ok(result)</code></td><td>200 + result bytes</td></tr>
+      <tr><td><code>Rejected</code></td><td>this node is not the leader</td><td><code>NotLeader(hint)</code></td><td>421 {"leaderId": n or null}</td></tr>
+      <tr><td><code>Lost</code></td><td>another leader's entry was committed at that index</td><td><code>Retry</code></td><td>503 retry (same seq)</td></tr>
+      <tr><td><code>Unknown</code></td><td>a snapshot from the leader covered the index</td><td><code>Retry</code></td><td>503 retry (same seq)</td></tr>
+      <tr><td>no outcome in time</td><td>3,000 ms passed</td><td>timeout</td><td>504 (outcome unknown)</td></tr>
+    </tbody>
+  </table>
+  <div class="note">A retry is always safe: the request bytes still carry the same clientId and seq, and <code>KvStateMachine.apply</code> answers a duplicate seq from the session table instead of running it twice.</div>
+</div></section>
+
+<section class="band" id="client"><div class="wrap">
+  <h2>The client: redirects and retries</h2>
+  <p><code>HttpClusterClient</code> wraps the pure <code>ClientSession</code>, the same class the simulator's clients use. It keeps one operation in flight together with its encoded bytes, so a retry is byte-for-byte the same request.</p>
+  <pre>send(bytes) to leaderGuess
+  200          → decode KvResult, done; the next write gets seq + 1
+  421 hint=n3  → resend the SAME bytes to n3
+  421 no hint  → an election is running: back off, try the next node
+  503 retry    → resend the SAME bytes (dedup makes it safe)
+  timeout      → resend the SAME bytes to the next node</pre>
+  <p><code>raft-cli</code> picks a random clientId (1 to 2²³) per run; curl can send <code>Client-Id</code> and <code>Seq</code> headers to <code>/kv/</code>, or none (client 0: no session, no dedup).</p>
+</div></section>
+
+<section class="band" id="read"><div class="wrap">
+  <h2>A read (ReadIndex): no log entry, no fsync</h2>
+  <p>A GET never enters the log. The leader proves it is still leader after the read arrived, then answers from its state machine.</p>
+  <figure class="wide">
+  <svg viewBox="0 0 1220 720" role="img" aria-label="Sequence of a read: GET reaches the driver, which stores the query; the core assigns read index 120 and round 8 once it has a commit in its own term; round 8 rides on AppendEntries to both followers, which echo it; with a majority the core releases ReadReady; the driver waits until 120 is applied, queries the state machine, and the client gets 200.">
+    <defs><marker id="mC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <g>
+      <rect class="bx" x="10" y="16" width="120" height="40" rx="4"/><text class="b" x="70" y="41" text-anchor="middle">Client</text>
+      <rect class="bx" x="155" y="16" width="120" height="40" rx="4"/><text class="b" x="215" y="41" text-anchor="middle">ClientApi</text>
+      <rect class="bx" x="300" y="16" width="130" height="40" rx="4"/><text class="b" x="365" y="41" text-anchor="middle">Loop + driver</text>
+      <rect class="bx" x="455" y="16" width="120" height="40" rx="4"/><text class="b" x="515" y="41" text-anchor="middle">Core</text>
+      <rect class="bx" x="595" y="16" width="130" height="40" rx="4"/><text class="b" x="660" y="41" text-anchor="middle">KvStateMachine</text>
+      <rect class="bx" x="745" y="16" width="120" height="40" rx="4"/><text class="b" x="805" y="41" text-anchor="middle">GrpcTransport</text>
+      <rect class="bx" x="900" y="16" width="120" height="40" rx="4"/><text class="b" x="960" y="41" text-anchor="middle">Follower n2</text>
+      <rect class="bx" x="1060" y="16" width="120" height="40" rx="4"/><text class="b" x="1120" y="41" text-anchor="middle">Follower n3</text>
+    </g>
+    <g>
+      <line class="ll" x1="70" y1="56" x2="70" y2="705"/><line class="ll" x1="215" y1="56" x2="215" y2="705"/>
+      <line class="ll" x1="365" y1="56" x2="365" y2="705"/><line class="ll" x1="515" y1="56" x2="515" y2="705"/>
+      <line class="ll" x1="660" y1="56" x2="660" y2="705"/><line class="ll" x1="805" y1="56" x2="805" y2="705"/>
+      <line class="ll" x1="960" y1="56" x2="960" y2="705"/><line class="ll" x1="1120" y1="56" x2="1120" y2="705"/>
+    </g>
+    <line class="ln" x1="70" y1="100" x2="213" y2="100" marker-end="url(#mC)"/><text class="lb" x="142" y="92" text-anchor="middle">POST /v1/read</text>
+    <line class="ln" x1="215" y1="140" x2="363" y2="140" marker-end="url(#mC)"/><text class="lb" x="290" y="132" text-anchor="middle">mailbox.offer</text>
+    <rect class="bx" x="265" y="155" width="200" height="30" rx="3"/><text x="365" y="175" text-anchor="middle">prepareRead: readQueries[id]</text>
+    <line class="ln" x1="365" y1="215" x2="513" y2="215" marker-end="url(#mC)"/><text class="lb" x="440" y="207" text-anchor="middle">step(ReadRequested(id))</text>
+    <rect class="bx" x="405" y="232" width="220" height="48" rx="3"/>
+    <text x="515" y="252" text-anchor="middle">own-term entry committed?</text>
+    <text x="515" y="270" text-anchor="middle">readIndex 120, round 8</text>
+    <line class="ln dash" x1="515" y1="310" x2="367" y2="310" marker-end="url(#mC)"/><text class="lb" x="440" y="302" text-anchor="middle">Ready.messages</text>
+    <line class="ln" x1="365" y1="345" x2="803" y2="345" marker-end="url(#mC)"/><text class="lb" x="585" y="337" text-anchor="middle">send AppendEntries(readRound 8)</text>
+    <line class="ln" x1="805" y1="380" x2="958" y2="380" marker-end="url(#mC)"/><text class="lb" x="882" y="372" text-anchor="middle">heartbeat</text>
+    <line class="ln" x1="805" y1="400" x2="1118" y2="400" marker-end="url(#mC)"/><text class="lb" x="1040" y="392" text-anchor="middle">heartbeat</text>
+    <line class="ln dash" x1="960" y1="445" x2="367" y2="445" marker-end="url(#mC)"/><text class="lb" x="662" y="437" text-anchor="middle">response echoes readRound 8</text>
+    <line class="ln dash" x1="1120" y1="465" x2="367" y2="465" marker-end="url(#mC)"/>
+    <line class="ln" x1="365" y1="500" x2="513" y2="500" marker-end="url(#mC)"/><text class="lb" x="440" y="492" text-anchor="middle">step(responses)</text>
+    <rect class="bx" x="415" y="515" width="200" height="30" rx="3"/><text x="515" y="535" text-anchor="middle">majority acked round ≥ 8</text>
+    <line class="ln dash" x1="515" y1="575" x2="367" y2="575" marker-end="url(#mC)"/><text class="lb" x="440" y="567" text-anchor="middle">ReadReady(id, 120)</text>
+    <line class="ln" x1="365" y1="615" x2="658" y2="615" marker-end="url(#mC)"/><text class="lb" x="512" y="607" text-anchor="middle">applied ≥ 120? query(GET x)</text>
+    <line class="ln dash" x1="365" y1="655" x2="217" y2="655" marker-end="url(#mC)"/><text class="lb" x="290" y="647" text-anchor="middle">future.complete(Ok)</text>
+    <line class="ln dash" x1="215" y1="690" x2="72" y2="690" marker-end="url(#mC)"/><text class="lb" x="142" y="682" text-anchor="middle">200 + value</text>
+  </svg>
+  <figcaption>No WAL lane is drawn because a read never writes. Reads that arrive while round 8 is in flight wait in <code>waitingReads</code> and share round 9: one heartbeat confirms them all.</figcaption>
+  </figure>
+  <table class="stack">
+    <thead><tr><th>Where</th><th>Holds</th></tr></thead>
+    <tbody>
+      <tr><td>Core, <code>RoleState.Leader</code></td><td><code>waitingReads</code> (ids, no index yet), <code>readsInRound</code> of <code>PendingRead(readId, readIndex, round)</code>, <code>readRound</code>, <code>ackedRound</code> per peer</td></tr>
+      <tr><td>Driver, <code>NodeDriver</code></td><td><code>readQueries: readId → query bytes</code>, <code>readsWaitingForApply: TreeMap&lt;readIndex, [readIds]&gt;</code>, served in index order after each apply</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="band" id="election"><div class="wrap">
+  <h2>Leader election: when the leader goes quiet</h2>
+  <p>The leader n1 (term 3, log up to #42) is killed. Nobody tells the others; they notice only that its heartbeats (every 50 ms) have stopped. Every node runs this on its loop thread, from a <code>Tick</code> event every 10 ms (<code>RaftNodeCore.onTick</code> → <code>tickElection</code>).</p>
+  <figure class="wide">
+  <svg viewBox="0 0 1220 940" role="img" aria-label="Election sequence: n1 crashes; n2 times out first and sends PreVote for term 4; n3 grants without changing anything; n2 starts the real election, persists term 4 and its vote, sends RequestVote; n3 persists its vote and grants; n2 becomes leader, appends a no-op in term 4, replicates it, and commits it with everything before it.">
+    <defs><marker id="mE" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <rect class="bx" x="70" y="16" width="200" height="40" rx="4"/><text class="b" x="170" y="41" text-anchor="middle">n1 (old leader)</text>
+    <rect class="bx" x="460" y="16" width="200" height="40" rx="4"/><text class="b" x="560" y="41" text-anchor="middle">n2</text>
+    <rect class="bx" x="880" y="16" width="200" height="40" rx="4"/><text class="b" x="980" y="41" text-anchor="middle">n3</text>
+    <line class="ll" x1="170" y1="56" x2="170" y2="930"/><line class="ll" x1="560" y1="56" x2="560" y2="930"/><line class="ll" x1="980" y1="56" x2="980" y2="930"/>
+    <rect class="bx" x="60" y="80" width="220" height="46" rx="3"/><text x="170" y="99" text-anchor="middle">kill -9: crashed</text><text class="s" x="170" y="117" text-anchor="middle">term 3, log #1–42 on disk</text>
+    <rect class="bx" x="390" y="92" width="340" height="46" rx="3"/><text x="560" y="111" text-anchor="middle">no AppendEntries for its timeout</text><text class="s" x="560" y="129" text-anchor="middle">random 15–29 ticks = 150–290 ms; n2 drew the shortest</text>
+    <rect class="bx" x="820" y="92" width="320" height="46" rx="3"/><text x="980" y="111" text-anchor="middle">its own timer is still running</text><text class="s" x="980" y="129" text-anchor="middle">it drew a longer timeout</text>
+    <rect class="bx" x="390" y="160" width="340" height="46" rx="3"/><text x="560" y="179" text-anchor="middle">tickElection → startPreVote</text><text class="s" x="560" y="197" text-anchor="middle">PreCandidate; term stays 3; nothing persisted</text>
+    <line class="ln" x1="560" y1="235" x2="978" y2="235" marker-end="url(#mE)"/><text class="lb" x="770" y="227" text-anchor="middle">PreVote(term 4, lastIndex 42, lastTerm 3)</text>
+    <line class="ln dash" x1="560" y1="235" x2="190" y2="235"/><text class="lb" x="200" y="227">✕ lost: n1 is down</text>
+    <rect class="bx" x="800" y="258" width="360" height="60" rx="3"/><text x="980" y="278" text-anchor="middle">4 &gt; 3 · no leader heard for 150 ms</text><text x="980" y="296" text-anchor="middle">n2's log at least as up to date → yes</text><text class="s" x="980" y="312" text-anchor="middle">its term, vote and timer do not change</text>
+    <line class="ln dash" x1="980" y1="345" x2="562" y2="345" marker-end="url(#mE)"/><text class="lb" x="770" y="337" text-anchor="middle">PreVoteResponse(term 4, granted)</text>
+    <rect class="bx" x="390" y="365" width="340" height="46" rx="3"/><text x="560" y="384" text-anchor="middle">2 of 3 (itself + n3) → startElection</text><text class="s" x="560" y="402" text-anchor="middle">term 4, votedFor n2, Candidate, new random timer</text>
+    <rect class="ac" x="440" y="420" width="240" height="28" rx="3"/><text class="k" x="560" y="439" text-anchor="middle">persist term 4 + vote → fsync</text>
+    <line class="ln" x1="560" y1="480" x2="978" y2="480" marker-end="url(#mE)"/><text class="lb" x="770" y="472" text-anchor="middle">RequestVote(term 4, lastIndex 42, lastTerm 3)</text>
+    <rect class="bx" x="800" y="500" width="360" height="46" rx="3"/><text x="980" y="519" text-anchor="middle">adopt term 4 · no vote yet in 4 · log OK</text><text class="s" x="980" y="537" text-anchor="middle">→ votedFor = n2, reset its election timer</text>
+    <rect class="ac" x="850" y="555" width="260" height="28" rx="3"/><text class="k" x="980" y="574" text-anchor="middle">persist vote → fsync, then reply</text>
+    <line class="ln dash" x1="980" y1="615" x2="562" y2="615" marker-end="url(#mE)"/><text class="lb" x="770" y="607" text-anchor="middle">RequestVoteResponse(term 4, granted)</text>
+    <rect class="bx" x="370" y="635" width="380" height="46" rx="3"/><text x="560" y="654" text-anchor="middle">2 votes of 3 → becomeLeader</text><text class="s" x="560" y="672" text-anchor="middle">nextIndex = 43 for each peer · append no-op #43 (term 4)</text>
+    <rect class="ac" x="460" y="690" width="200" height="28" rx="3"/><text class="k" x="560" y="709" text-anchor="middle">persist #43 → fsync</text>
+    <line class="ln" x1="560" y1="750" x2="978" y2="750" marker-end="url(#mE)"/><text class="lb" x="770" y="742" text-anchor="middle">AppendEntries(prev 42/t3, [#43 no-op], commit 42)</text>
+    <rect class="bx" x="800" y="770" width="360" height="46" rx="3"/><text x="980" y="789" text-anchor="middle">followLeader(n2): timer reset, hint = n2</text><text class="s" x="980" y="807" text-anchor="middle">append #43, fsync, then reply</text>
+    <line class="ln dash" x1="980" y1="845" x2="562" y2="845" marker-end="url(#mE)"/><text class="lb" x="770" y="837" text-anchor="middle">success, matchIndex 43</text>
+    <rect class="bx" x="370" y="865" width="380" height="46" rx="3"/><text x="560" y="884" text-anchor="middle">#43 (own term) on 2 of 3 → commit 43</text><text class="s" x="560" y="902" text-anchor="middle">#1–42 from term 3 commit with it (Figure 8)</text>
+    <rect class="bx" x="40" y="845" width="260" height="46" rx="3"/><text x="170" y="864" text-anchor="middle">later: n1 restarts as follower</text><text class="s" x="170" y="882" text-anchor="middle">sees term 4 from n2 → follows it</text>
+  </svg>
+  <figcaption>Yellow again marks every fsync: a node's term and vote are on disk before any message that depends on them leaves. A vote that a restart could forget would let one node vote twice in a term, which could give that term two leaders (the vote-durability checker exists for this).</figcaption>
+  </figure>
+  <div class="two">
+    <div>
+      <h3>How a node decides its vote (<code>onRequestVote</code>)</h3>
+      <table class="stack">
+        <thead><tr><th>Check</th><th>Rule</th></tr></thead>
+        <tbody>
+          <tr><td>Stickiness</td><td>A higher-term RequestVote is ignored completely while this node heard from a live leader in the last 150 ms (<code>onMessage</code>, with CheckQuorum on)</td></tr>
+          <tr><td>Term</td><td>A higher term is adopted first (and <code>votedFor</code> cleared); an older term is refused</td></tr>
+          <tr><td>One vote per term</td><td><code>votedFor</code> is empty or already this candidate</td></tr>
+          <tr><td>Up to date (§5.4.1)</td><td>Candidate's last term is higher; or equal, with a last index ≥ mine (<code>RaftLog.isAtLeastAsUpToDateAsMine</code>)</td></tr>
+          <tr><td>On yes</td><td>Save the vote, reset its own timer, reply after the fsync</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h3>Why it ends with one leader</h3>
+      <p><b>Majorities overlap.</b> Each node votes once per term, and its vote is durable, so two candidates cannot both get 2 of 3 in the same term.</p>
+      <p><b>Split votes heal themselves.</b> If two nodes time out together and split the votes, nobody wins; both timers run out again at new random times, and the next term almost always has one clear winner.</p>
+      <p><b>The winner has every committed entry.</b> A committed entry is on a majority, the voters are a majority, so at least one voter holds it and refuses a candidate whose log is behind.</p>
+      <p><b>The no-op</b> (<code>becomeLeader</code>) lets the new leader commit right away: it may count replicas only for its own term's entries, and the older ones commit with it.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="prevote"><div class="wrap">
+  <h2>PreVote: ask first, raise the term later</h2>
+  <p>Without PreVote, a node that is cut off times out again and again, raising and persisting its term every time. When the link comes back, its high term forces a healthy leader to step down. PreVote (thesis §9.6) adds a dry run: "would you vote for me in term 4?" Only a yes from a majority starts a real election. A PreVote changes nothing at either end: no term, no vote, no timer (<code>adoptsTerm</code> returns false for it).</p>
+  <figure class="wide">
+  <svg viewBox="0 0 1200 360" role="img" aria-label="Two timelines for n3 cut off from the cluster. Without PreVote: every timeout raises n3's term from 4 to 8; when the link heals, n3 answers the leader with term 8 and the leader steps down. With PreVote: n3 sends PreVote for term 4 each time, gets no majority, stays at term 3; when the link heals it just follows n1.">
+    <text class="b" x="20" y="40">Without PreVote</text>
+    <text class="s" x="20" y="58">n3 cut off from n1 and n2</text>
+    <line class="ln" x1="180" y1="105" x2="830" y2="105"/>
+    <g>
+      <rect class="ac" x="215" y="92" width="90" height="26" rx="3"/><text class="k" x="260" y="110" text-anchor="middle">term 4</text>
+      <rect class="ac" x="335" y="92" width="90" height="26" rx="3"/><text class="k" x="380" y="110" text-anchor="middle">term 5</text>
+      <rect class="ac" x="455" y="92" width="90" height="26" rx="3"/><text class="k" x="500" y="110" text-anchor="middle">term 6</text>
+      <rect class="ac" x="575" y="92" width="90" height="26" rx="3"/><text class="k" x="620" y="110" text-anchor="middle">term 7</text>
+      <rect class="ac" x="695" y="92" width="90" height="26" rx="3"/><text class="k" x="740" y="110" text-anchor="middle">term 8</text>
+    </g>
+    <text class="s" x="500" y="145" text-anchor="middle">each timeout: term + 1, vote for itself, persist + fsync, RequestVote to nobody</text>
+    <line class="ln dash" x1="850" y1="75" x2="850" y2="160"/><text class="lb" x="850" y="70" text-anchor="middle">link heals</text>
+    <rect class="bx" x="870" y="80" width="310" height="62" rx="3"/>
+    <text x="885" y="100">n3 rejects n1's AppendEntries with term 8</text>
+    <text x="885" y="118">→ n1 (term 3) steps down: new election,</text>
+    <text x="885" y="136">writes stall though nothing was wrong</text>
+    <line x1="20" y1="185" x2="1180" y2="185" stroke="currentColor" opacity=".25"/>
+    <text class="b" x="20" y="225">With PreVote</text>
+    <text class="s" x="20" y="243">(RAFT_PREVOTE=true)</text>
+    <line class="ln" x1="180" y1="290" x2="830" y2="290"/>
+    <g>
+      <rect class="bx" x="205" y="277" width="110" height="26" rx="3"/><text x="260" y="295" text-anchor="middle">PreVote(4)</text>
+      <rect class="bx" x="325" y="277" width="110" height="26" rx="3"/><text x="380" y="295" text-anchor="middle">PreVote(4)</text>
+      <rect class="bx" x="445" y="277" width="110" height="26" rx="3"/><text x="500" y="295" text-anchor="middle">PreVote(4)</text>
+      <rect class="bx" x="565" y="277" width="110" height="26" rx="3"/><text x="620" y="295" text-anchor="middle">PreVote(4)</text>
+      <rect class="bx" x="685" y="277" width="110" height="26" rx="3"/><text x="740" y="295" text-anchor="middle">PreVote(4)</text>
+    </g>
+    <text class="s" x="500" y="330" text-anchor="middle">each timeout: ask again; no majority answers, so the term stays 3 and nothing is written</text>
+    <line class="ln dash" x1="850" y1="260" x2="850" y2="345"/><text class="lb" x="850" y="255" text-anchor="middle">link heals</text>
+    <rect class="bx" x="870" y="265" width="310" height="62" rx="3"/>
+    <text x="885" y="285">n1's AppendEntries (term 3) reaches n3</text>
+    <text x="885" y="303">→ n3 follows n1 and catches up;</text>
+    <text x="885" y="321">nobody else notices anything</text>
+  </svg>
+  </figure>
+  <h3>Three guards against needless elections (all on in the server and the simulator)</h3>
+  <table class="stack">
+    <thead><tr><th>Guard</th><th>Who</th><th>Rule</th><th>Code</th></tr></thead>
+    <tbody>
+      <tr><td>PreVote</td><td>a node whose timer ran out</td><td>Ask first. A peer says yes only if: the proposed term is higher than its own, it has not heard from a leader in 150 ms, and the asker's log is at least as up to date. A majority of yes → <code>startElection</code>. A yes carries the proposed term back; a no carries the real term, so a node that is behind catches up.</td><td><code>startPreVote</code>, <code>onPreVote</code>, <code>onPreVoteResponse</code></td></tr>
+      <tr><td>Stickiness</td><td>every follower</td><td>While it has heard from a live leader in the last election timeout, it drops a higher-term RequestVote entirely: no vote, no term change.</td><td><code>onMessage</code>, <code>heardFromLeaderRecently</code></td></tr>
+      <tr><td>CheckQuorum</td><td>the leader</td><td>Once per election timeout it checks that a majority (itself included) answered an AppendEntries or InstallSnapshot this term. If not, it steps down by itself and rejects pending reads.</td><td><code>tickHeartbeat</code>, <code>checkQuorumFails</code></td></tr>
+    </tbody>
+  </table>
+  <div class="note">The leader never sends PreVote; only a follower or pre-candidate whose timer expired does. And PreVote can <b>hide</b> bugs: its log check would stop a bad candidate even with a broken RequestVote check. So the M2–M4 mutation tests run with hardening off (<code>SimConfig.withHardening(false, false)</code>).</div>
+</div></section>
+
+<section class="band" id="snapshot"><div class="wrap">
+  <h2>Snapshots: taking one, and installing one from the leader</h2>
+  <h3>A. Every node takes its own (<code>NodeDriver.maybeSnapshot</code>)</h3>
+  <p>After each batch, if <code>RAFT_SNAPSHOT_EVERY</code> (10,000) entries were applied since the last snapshot, the driver serializes the state machine. Order matters: the snapshot must be durable before the WAL forgets the entries it replaces.</p>
+  <div class="chips" role="list" aria-label="Taking a snapshot">
+    <span class="chip" role="listitem">applied 20,000</span><span class="arr">→</span>
+    <span class="chip" role="listitem">KvCodec snapshot: data + sessions</span><span class="arr">→</span>
+    <span class="chip y" role="listitem">snapshot.snap.tmp, fsync, rename, fsync dir</span><span class="arr">→</span>
+    <span class="chip" role="listitem">SnapshotCreated → core drops log ≤ 20,000</span><span class="arr">→</span>
+    <span class="chip" role="listitem">CompactLog → SnapshotMark(20,000) in the WAL</span><span class="arr">→</span>
+    <span class="chip" role="listitem">next sync: checkpoint if the WAL spans more than one segment</span>
+  </div>
+  <h3>B. A follower that fell too far behind gets the leader's (Figure 13)</h3>
+  <p>n3 was down. The leader has compacted its log through 20,000, so the entries n3 needs from 15,001 no longer exist as entries. <code>sendAppend</code> sees <code>nextIndex ≤ snapshotIndex</code> and switches to <code>sendSnapshotChunk</code>.</p>
+  <figure class="wide">
+  <svg viewBox="0 0 1220 870" role="img" aria-label="Snapshot install: the leader sends chunks of 64 KiB one at a time; n3's core buffers them; on the last chunk it installs the snapshot; the driver saves snapshot.snap durably, writes a SnapshotMark and fsyncs, replies done, and restores the state machine; the leader sets n3's matchIndex to 20,000 and continues with normal AppendEntries.">
+    <defs><marker id="mF" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <rect class="bx" x="35" y="16" width="170" height="40" rx="4"/><text class="b" x="120" y="41" text-anchor="middle">Leader n1</text>
+    <rect class="bx" x="345" y="16" width="170" height="40" rx="4"/><text class="b" x="430" y="41" text-anchor="middle">n3 core</text>
+    <rect class="bx" x="595" y="16" width="170" height="40" rx="4"/><text class="b" x="680" y="41" text-anchor="middle">n3 driver</text>
+    <rect class="ac" x="815" y="16" width="170" height="40" rx="4"/><text class="b k" x="900" y="41" text-anchor="middle">n3 disk</text>
+    <rect class="bx" x="1025" y="16" width="170" height="40" rx="4"/><text class="b" x="1110" y="41" text-anchor="middle">n3 KvStateMachine</text>
+    <line class="ll" x1="120" y1="56" x2="120" y2="860"/><line class="ll" x1="430" y1="56" x2="430" y2="860"/><line class="ll" x1="680" y1="56" x2="680" y2="860"/><line class="ll" x1="900" y1="56" x2="900" y2="860"/><line class="ll" x1="1110" y1="56" x2="1110" y2="860"/>
+    <rect class="bx" x="10" y="80" width="250" height="46" rx="3"/><text x="135" y="99" text-anchor="middle">nextIndex(n3) 15,001 ≤ 20,000</text><text class="s" x="135" y="117" text-anchor="middle">→ send a snapshot chunk instead</text>
+    <line class="ln" x1="120" y1="165" x2="428" y2="165" marker-end="url(#mF)"/><text class="lb" x="275" y="157" text-anchor="middle">InstallSnapshot(20,000/t3, offset 0, 64 KiB)</text>
+    <rect class="bx" x="310" y="185" width="240" height="46" rx="3"/><text x="430" y="204" text-anchor="middle">followLeader(n1) · new buffer</text><text class="s" x="430" y="222" text-anchor="middle">bytes 0–65,535 held in memory</text>
+    <line class="ln dash" x1="430" y1="260" x2="122" y2="260" marker-end="url(#mF)"/><text class="lb" x="275" y="252" text-anchor="middle">response: nextOffset 65,536</text>
+    <rect class="bx" x="10" y="280" width="250" height="46" rx="3"/><text x="135" y="299" text-anchor="middle">offset moved forward → next chunk</text><text class="s" x="135" y="317" text-anchor="middle">one in flight; a heartbeat resends it</text>
+    <line class="ln" x1="120" y1="360" x2="428" y2="360" marker-end="url(#mF)"/><text class="lb" x="275" y="352" text-anchor="middle">… last chunk, done = true</text>
+    <rect class="bx" x="290" y="380" width="280" height="64" rx="3"/><text x="430" y="400" text-anchor="middle">20,000 &gt; my commitIndex → install</text><text class="s" x="430" y="418" text-anchor="middle">keep log after 20,000 if that entry matches,</text><text class="s" x="430" y="434" text-anchor="middle">else drop it · commit = applied = 20,000</text>
+    <line class="ln dash" x1="430" y1="475" x2="678" y2="475" marker-end="url(#mF)"/><text class="lb" x="555" y="467" text-anchor="middle">Ready</text>
+    <text class="s lb" x="555" y="492" text-anchor="middle">InstallSnapshot op, snapshotToRestore, reply</text>
+    <line class="ln" x1="680" y1="530" x2="898" y2="530" marker-end="url(#mF)"/><text class="lb" x="790" y="522" text-anchor="middle">snapshot.snap: .tmp → fsync → rename</text>
+    <line class="ln" x1="680" y1="575" x2="898" y2="575" marker-end="url(#mF)"/><text class="lb" x="790" y="567" text-anchor="middle">then compactLog: SnapshotMark</text>
+    <rect class="ac" x="760" y="590" width="140" height="24" rx="3"/><text class="k" x="830" y="607" text-anchor="middle">WAL fsync</text>
+    <line class="ln dash" x1="680" y1="650" x2="122" y2="650" marker-end="url(#mF)"/><text class="lb" x="400" y="642" text-anchor="middle">InstallSnapshotResponse(done), sent after the fsync</text>
+    <line class="ln" x1="680" y1="695" x2="1108" y2="695" marker-end="url(#mF)"/><text class="lb" x="895" y="687" text-anchor="middle">restore(20,000, data + sessions)</text>
+    <rect class="bx" x="545" y="712" width="270" height="46" rx="3"/><text x="680" y="731" text-anchor="middle">proposals waiting at ≤ 20,000</text><text class="s" x="680" y="749" text-anchor="middle">→ Unknown; their clients retry (dedup)</text>
+    <rect class="bx" x="10" y="780" width="250" height="62" rx="3"/><text x="135" y="800" text-anchor="middle">matchIndex 20,000</text><text x="135" y="818" text-anchor="middle">nextIndex 20,001</text><text class="s" x="135" y="835" text-anchor="middle">normal AppendEntries from here</text>
+  </svg>
+  <figcaption>Every reply from n3 goes out in its driver's normal order, after the batch's fsync. Chunks are 64 KiB on the server (<code>RaftConfig.DEFAULT_SNAPSHOT_CHUNK_BYTES</code>) and 64 bytes in the simulator, so even small snapshots go out in many pieces there.</figcaption>
+  </figure>
+  <h3>The awkward cases the code handles</h3>
+  <table class="stack">
+    <thead><tr><th>Case</th><th>What happens</th></tr></thead>
+    <tbody>
+      <tr><td>A chunk at the wrong offset (lost or reordered)</td><td>n3 answers with the offset it needs; the leader resends from there</td></tr>
+      <tr><td>n3 restarts in the middle</td><td>The buffer (<code>incoming</code>) was only in memory; n3 asks for offset 0 and the transfer starts over</td></tr>
+      <tr><td>The leader compacts again during the transfer</td><td>It restarts at offset 0 with the newer snapshot</td></tr>
+      <tr><td>The snapshot is not newer than n3's commitIndex</td><td>Reply done and change nothing (D1a rule 5). Truncating there could delete committed entries: that is the <code>NAIVE_INSTALL_SNAPSHOT</code> mutation, caught by Durability on seed 2.</td></tr>
+      <tr><td>A crash between saving snapshot.snap and the SnapshotMark</td><td>Recovery sees snapshot index &gt; log base, writes the missing mark (next section)</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="band" id="recovery"><div class="wrap">
+  <h2>Crash recovery: from a dead process to a follower</h2>
+  <p>After kill -9, power loss or a failed fsync, the node starts again with nothing in memory. Everything comes from two kinds of files: the WAL segments <code>wal-&lt;seq&gt;.log</code> and <code>snapshot.snap</code>. This runs once, in <code>FileWalStorage.recover</code> and <code>NodeDriver.recover</code>, before the loop starts.</p>
+  <figure class="wide">
+  <svg viewBox="0 0 1200 860" role="img" aria-label="Recovery flowchart: delete temp files; scan each WAL segment, checking every frame's length and CRC32C; a bad frame in the last segment is a torn tail that is cut off, anywhere else it is corruption and the node halts; replay the records into a LogImage; load the snapshot and align: a snapshot older than the log base halts, a newer one gets its missing SnapshotMark; build the state machine from the snapshot and a new core as a follower.">
+    <defs><marker id="mG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <rect class="bx" x="330" y="20" width="500" height="50" rx="4"/><text class="b" x="580" y="42" text-anchor="middle">Process starts: Main → RaftServer</text><text class="s" x="580" y="60" text-anchor="middle">FileWalStorage.open(disk, options)</text>
+    <rect class="bx" x="330" y="100" width="500" height="50" rx="4"/><text class="b" x="580" y="122" text-anchor="middle">Delete half-finished files</text><text class="s" x="580" y="140" text-anchor="middle">wal-*.log.tmp (a checkpoint cut short) · snapshot.snap.tmp</text>
+    <rect class="bx" x="330" y="180" width="500" height="50" rx="4"/><text class="b" x="580" y="202" text-anchor="middle">Scan each segment in order: WalCodec.scan</text><text class="s" x="580" y="220" text-anchor="middle">frame = [length | crc32c | type | payload]; stop at the first bad one</text>
+    <path class="bx" d="M580,262 L690,300 L580,338 L470,300 Z"/><text x="580" y="305" text-anchor="middle">every frame good?</text>
+    <path class="bx" d="M960,262 L1060,300 L960,338 L860,300 Z"/><text x="960" y="305" text-anchor="middle">last segment?</text>
+    <rect class="fr" x="860" y="160" width="320" height="62" rx="4" style="stroke-width:2;opacity:1"/><text class="b" x="1020" y="184" text-anchor="middle">Corruption: halt</text><text class="s" x="1020" y="202" text-anchor="middle">that segment was synced once; StorageException,</text><text class="s" x="1020" y="216" text-anchor="middle">the node refuses to guess (fail-stop)</text>
+    <rect class="bx" x="860" y="380" width="320" height="62" rx="4"/><text class="b" x="1020" y="404" text-anchor="middle">Torn tail: cut it off</text><text class="s" x="1020" y="422" text-anchor="middle">never fsynced, so never acknowledged:</text><text class="s" x="1020" y="436" text-anchor="middle">truncate to the last good frame, fsync</text>
+    <line class="ln" x1="580" y1="230" x2="580" y2="260" marker-end="url(#mG)"/>
+    <line class="ln" x1="690" y1="300" x2="858" y2="300" marker-end="url(#mG)"/><text class="lb" x="774" y="292" text-anchor="middle">no</text>
+    <line class="ln" x1="960" y1="262" x2="960" y2="224" marker-end="url(#mG)"/><text class="lb" x="970" y="248">no</text>
+    <line class="ln" x1="960" y1="338" x2="960" y2="378" marker-end="url(#mG)"/><text class="lb" x="970" y="362">yes</text>
+    <line class="ln" x1="580" y1="338" x2="580" y2="378" marker-end="url(#mG)"/><text class="lb" x="590" y="362">yes</text>
+    <line class="ln" x1="860" y1="411" x2="832" y2="411" marker-end="url(#mG)"/>
+    <rect class="bx" x="330" y="380" width="500" height="62" rx="4"/><text class="b" x="580" y="404" text-anchor="middle">Replay the good records into a LogImage</text><text class="s" x="580" y="422" text-anchor="middle">SaveHardState · Entries · Truncate · SnapshotMark (move the base) ·</text><text class="s" x="580" y="436" text-anchor="middle">Reset (a checkpoint starts over)</text>
+    <line class="ln" x1="580" y1="442" x2="580" y2="470" marker-end="url(#mG)"/>
+    <rect class="bx" x="330" y="472" width="500" height="50" rx="4"/><text class="b" x="580" y="494" text-anchor="middle">Load snapshot.snap, then LogImage.alignWith</text><text class="s" x="580" y="512" text-anchor="middle">compare the snapshot index (si) with the log's base index (bi)</text>
+    <line class="ln" x1="580" y1="522" x2="580" y2="550" marker-end="url(#mG)"/>
+    <path class="bx" d="M580,552 L680,590 L580,628 L480,590 Z"/><text x="580" y="595" text-anchor="middle">si vs bi</text>
+    <rect class="fr" x="20" y="559" width="300" height="62" rx="4" style="stroke-width:2;opacity:1"/><text class="b" x="170" y="583" text-anchor="middle">si &lt; bi: halt</text><text class="s" x="170" y="601" text-anchor="middle">entries si+1 … bi exist nowhere;</text><text class="s" x="170" y="615" text-anchor="middle">StorageException</text>
+    <rect class="bx" x="860" y="559" width="320" height="62" rx="4"/><text class="b" x="1020" y="583" text-anchor="middle">si &gt; bi: finish the compaction</text><text class="s" x="1020" y="601" text-anchor="middle">snapshot saved, its mark never synced:</text><text class="s" x="1020" y="615" text-anchor="middle">rebase, write SnapshotMark, fsync</text>
+    <line class="ln" x1="480" y1="590" x2="322" y2="590" marker-end="url(#mG)"/><text class="lb" x="400" y="582" text-anchor="middle">si &lt; bi</text>
+    <line class="ln" x1="680" y1="590" x2="858" y2="590" marker-end="url(#mG)"/><text class="lb" x="770" y="582" text-anchor="middle">si &gt; bi</text>
+    <line class="ln" x1="580" y1="628" x2="580" y2="668" marker-end="url(#mG)"/><text class="lb" x="590" y="652">si = bi</text>
+    <path class="ln" d="M1020,621 V693 H832" marker-end="url(#mG)"/>
+    <rect class="bx" x="330" y="670" width="500" height="50" rx="4"/><text class="b" x="580" y="692" text-anchor="middle">PersistentState(hard state, snapshot, entries after it)</text><text class="s" x="580" y="710" text-anchor="middle">what FileWalStorage.loadAll() returns</text>
+    <line class="ln" x1="580" y1="720" x2="580" y2="748" marker-end="url(#mG)"/>
+    <rect class="bx" x="230" y="750" width="700" height="90" rx="4"/><text class="b" x="580" y="774" text-anchor="middle">NodeDriver.recover</text>
+    <text x="580" y="796" text-anchor="middle">empty KvStateMachine.restore(snapshot): data + client sessions</text>
+    <text x="580" y="816" text-anchor="middle">new RaftNodeCore: term + vote from disk, log, commitIndex = lastApplied = snapshot index,</text>
+    <text x="580" y="834" text-anchor="middle">role Follower, a fresh random election timer → the event loop starts</text>
+  </svg>
+  <figcaption>The rule that makes the two kinds of bad bytes distinguishable: a segment is closed only right after a successful sync, so every segment but the last is fully durable. Bad bytes there were once synced, which means real corruption.</figcaption>
+  </figure>
+  <div class="two">
+    <div>
+      <h3>What survives, and what is rebuilt</h3>
+      <table class="stack">
+        <thead><tr><th>State</th><th>After a restart</th></tr></thead>
+        <tbody>
+          <tr><td>currentTerm, votedFor</td><td>From disk: the node can never vote twice in a term</td></tr>
+          <tr><td>Log entries, snapshot</td><td>From disk: everything it ever acknowledged</td></tr>
+          <tr><td>KV data + sessions</td><td>Snapshot, then the committed entries after it are applied again, so dedup still works</td></tr>
+          <tr><td>commitIndex</td><td>Starts at the snapshot index; the next AppendEntries brings <code>leaderCommit</code></td></tr>
+          <tr><td>Role, leader</td><td>Follower, leader unknown until someone contacts it</td></tr>
+          <tr><td>Waiting clients, reads, chunk buffer</td><td>Gone. Clients time out and retry the same seq elsewhere; the leader resends the snapshot from offset 0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h3>Why this is enough</h3>
+      <p>A node only makes promises through messages ("I voted for you", "I have #43"), and the driver sends nothing until the fsync covering it has succeeded. Whatever made it to disk is all any other node was ever told, so the recovered node keeps every promise it made.</p>
+      <p>A write that was torn mid-fsync was never acknowledged, so cutting it off loses nothing anyone relies on. The leader resends those entries later.</p>
+      <p>In the simulator, <code>DurabilityChecker</code> checks exactly this at every restart: the recovered state must equal its shadow of the synced state plus a prefix of the unsynced writes. Crash loops do this thousands of times per seed set.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="threads"><div class="wrap">
+  <h2>Every thread in one node</h2>
+  <table class="stack">
+    <thead><tr><th>Thread</th><th>Does</th><th>Touches the core?</th></tr></thead>
+    <tbody>
+      <tr><td><code>raft-loop-nX</code></td><td>Drains the mailbox; runs the driver, the core, WAL writes and the fsync, apply; completes futures; publishes an immutable <code>View</code> for /status and metrics</td><td>Yes, the only one</td></tr>
+      <tr><td><code>raft-ticker-nX</code></td><td>Every 10 ms offers one Tick; at most one waits (ticks coalesce), so a stalled loop never wakes to a burst of ticks</td><td>No</td></tr>
+      <tr><td>HTTP threads</td><td><code>ClientApi</code>: parse requests, put inputs in the mailbox, wait on futures, write responses; read the <code>View</code> for /status</td><td>No</td></tr>
+      <tr><td>gRPC server threads</td><td><code>GrpcPeerServer</code>: protobuf → record, reject wrong senders, offer to the mailbox (dropped if full, like a lost message)</td><td>No</td></tr>
+      <tr><td><code>raft-send-&lt;peer&gt;</code></td><td>One per peer: drains that peer's queue into its gRPC stream, honours flow control, reconnects every 100 ms</td><td>No</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="band" id="fail"><div class="wrap">
+  <h2>When things fail along the way</h2>
+  <table class="stack">
+    <thead><tr><th>Failure</th><th>What happens</th><th>What the client sees</th></tr></thead>
+    <tbody>
+      <tr><td>Request hits a follower</td><td>The core emits <code>ProposalRejected(id, leader I follow)</code></td><td>421 with leaderId; resend to it</td></tr>
+      <tr><td>Mailbox full</td><td><code>submit</code> refuses the input</td><td>503 overloaded; try again</td></tr>
+      <tr><td>fsync fails</td><td><code>NodeHaltedException</code>, nothing from the batch sent, <code>halt</code>, the process exits (status 1); waiting clients get an error</td><td>Error or timeout; retry elsewhere with the same seq</td></tr>
+      <tr><td>Leader crashes after commit, before replying</td><td>A new leader is elected in about 200 ms; the entry is committed and survives</td><td>Timeout; the retry is a duplicate, answered from the session</td></tr>
+      <tr><td>Leader deposed before commit</td><td>Another leader's entry lands at that index; the term check at apply says it is not ours</td><td>503 retry; the retry runs once</td></tr>
+      <tr><td>A peer is slow or down</td><td>Its queue fills and drops; other peers are unaffected; the next heartbeat resends what it misses</td><td>Nothing, as long as a majority is healthy</td></tr>
+      <tr><td>Leader cut off from the majority</td><td>Reads cannot get their round confirmed; CheckQuorum steps it down within 150–300 ms (it checks once per election timeout), rejecting pending reads</td><td>421 or 503; the retry reaches the new leader</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="band" id="sim"><div class="wrap">
+  <h2>The same code inside the simulator</h2>
+  <p>The simulator keeps the core, the driver, the state machine and the WAL, and swaps everything around them: no HTTP, no gRPC, no threads, no wall clock. One loop pops events in (time, seq) order from a priority queue, so the same seed replays the same run exactly.</p>
+  <figure class="wide">
+  <svg viewBox="0 0 1200 640" role="img" aria-label="The simulator: a priority queue of timed events feeds each simulated node, whose driver writes through TrackedStorage to a FileWalStorage on a SimDisk while NodeLogTracker and DurabilityChecker listen; messages go to a simulated network that schedules delivery back into the queue; after every event eight checkers run; clients with ClientSession record a history that is checked for linearizability at the end.">
+    <defs><marker id="mD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+    <rect class="bx" x="20" y="40" width="240" height="300" rx="4"/>
+    <text class="b" x="140" y="66" text-anchor="middle">Event queue</text>
+    <text class="s" x="140" y="84" text-anchor="middle">PriorityQueue by (time, seq)</text>
+    <g>
+      <rect x="38" y="100" width="204" height="28" rx="3" fill="var(--bg)" stroke="currentColor" stroke-width="1"/><text x="48" y="119">1603 ms · msg n4 → n2</text>
+      <rect x="38" y="134" width="204" height="28" rx="3" fill="var(--bg)" stroke="currentColor" stroke-width="1"/><text x="48" y="153">1607 ms · tick n3</text>
+      <rect x="38" y="168" width="204" height="28" rx="3" fill="var(--bg)" stroke="currentColor" stroke-width="1"/><text x="48" y="187">1609 ms · client c1 write</text>
+      <rect x="38" y="202" width="204" height="28" rx="3" fill="var(--bg)" stroke="currentColor" stroke-width="1"/><text x="48" y="221">1619 ms · crash n2</text>
+      <rect x="38" y="236" width="204" height="28" rx="3" fill="var(--bg)" stroke="currentColor" stroke-width="1"/><text x="48" y="255">1640 ms · restart n1</text>
+      <text class="s" x="140" y="290" text-anchor="middle">pop the earliest, set now = its time,</text>
+      <text class="s" x="140" y="307" text-anchor="middle">run it: no real waiting</text>
+    </g>
+    <rect class="fr" x="300" y="40" width="430" height="400" rx="6"/>
+    <text class="b" x="316" y="64">SimNode n1 … n5 (real code)</text>
+    <rect class="bx" x="320" y="80" width="390" height="46" rx="4"/><text class="b" x="515" y="108" text-anchor="middle">NodeDriver</text>
+    <rect class="bx" x="320" y="140" width="190" height="56" rx="4"/><text class="b" x="415" y="164" text-anchor="middle">RaftNodeCore</text><text class="s" x="415" y="183" text-anchor="middle">step → Ready</text>
+    <rect class="bx" x="520" y="140" width="190" height="56" rx="4"/><text class="b" x="615" y="164" text-anchor="middle">KvStateMachine</text><text class="s" x="615" y="183" text-anchor="middle">stateHash()</text>
+    <rect class="bx" x="320" y="216" width="390" height="50" rx="4"/><text class="b" x="515" y="238" text-anchor="middle">TrackedStorage</text><text class="s" x="515" y="256" text-anchor="middle">passes each call on, then reports it</text>
+    <rect class="ac" x="320" y="290" width="190" height="62" rx="4"/><text class="b k" x="415" y="315" text-anchor="middle">FileWalStorage</text><text class="k" x="415" y="335" text-anchor="middle">on a SimDisk</text>
+    <rect class="bx" x="520" y="290" width="190" height="62" rx="4"/><text class="b" x="615" y="315" text-anchor="middle">NodeLogTracker</text><text class="s" x="615" y="335" text-anchor="middle">prefix hash per index</text>
+    <text class="s" x="515" y="378" text-anchor="middle">SimDisk.crash() keeps synced bytes and tears unsynced ones;</text>
+    <text class="s" x="515" y="395" text-anchor="middle">failNextFsync() is a crash in the middle of a write</text>
+    <line class="ln" x1="515" y1="126" x2="515" y2="214" marker-end="url(#mD)"/>
+    <line class="ln" x1="415" y1="266" x2="415" y2="288" marker-end="url(#mD)"/>
+    <line class="ln" x1="615" y1="266" x2="615" y2="288" marker-end="url(#mD)"/>
+    <path class="ln" d="M710,241 H750 V470 H975" marker-end="url(#mD)"/>
+    <text class="lb" x="760" y="420">DurabilityChecker</text>
+    <text class="s lb" x="760" y="437">shadow of durable state</text>
+    <rect class="bx" x="790" y="40" width="390" height="330" rx="4"/>
+    <text class="b" x="985" y="66" text-anchor="middle">After EVERY event: observe(n)</text>
+    <g>
+      <text x="810" y="98">Election Safety · one leader per term</text>
+      <text x="810" y="124">Vote durability · a vote is never forgotten</text>
+      <text x="810" y="150">Leader Append-Only</text>
+      <text x="810" y="176">Log Matching · prefix hashes</text>
+      <text x="810" y="202">State Machine Safety</text>
+      <text x="810" y="228">Leader Completeness · committed hashes</text>
+      <text x="810" y="254">Durability · majority holds each commit</text>
+      <text x="810" y="280">Replica state · stateHash at equal lastApplied</text>
+      <text class="s" x="810" y="314">plus Durability at every sync (no committed</text>
+      <text class="s" x="810" y="331">entry deleted) and at every restart (recovery</text>
+      <text class="s" x="810" y="348">equals the shadow plus a prefix of unsynced writes)</text>
+    </g>
+    <line class="ln" x1="730" y1="103" x2="788" y2="103" marker-end="url(#mD)"/>
+    <rect class="bx" x="790" y="400" width="390" height="140" rx="4"/>
+    <text class="b" x="985" y="428" text-anchor="middle">End of run (10 s chaos + 3 s quiet)</text>
+    <text x="810" y="460">Liveness · a current-term leader again</text>
+    <text x="810" y="486">Linearizability · Wing &amp; Gong over the history</text>
+    <text x="810" y="512">Client liveness · every client completes again</text>
+    <text class="s" x="985" y="532" text-anchor="middle">any failure: seed, replay command, last 300 events</text>
+    <rect class="bx" x="300" y="480" width="430" height="70" rx="4"/>
+    <text class="b" x="515" y="506" text-anchor="middle">Simulated network</text>
+    <text class="s" x="515" y="527" text-anchor="middle">1–10 ms delay · 5% drop · 2% duplicate · 1% ×10–50 delay · partitions</text>
+    <line class="ln" x1="515" y1="440" x2="515" y2="478" marker-end="url(#mD)"/>
+    <text class="lb" x="525" y="465">send</text>
+    <path class="ln dash" d="M300,515 H140 V342" marker-end="url(#mD)"/>
+    <text class="lb" x="150" y="505">schedule delivery at now + delay</text>
+    <line class="ln" x1="260" y1="183" x2="298" y2="183" marker-end="url(#mD)"/>
+    <rect class="bx" x="20" y="560" width="710" height="64" rx="4"/>
+    <text class="b" x="36" y="586">ClientWorkload</text>
+    <text class="s" x="36" y="607">5 closed-loop clients on ClientSession · lossy client links · HistoryRecorder logs every operation</text>
+    <path class="ln dash" d="M730,592 H770 V486 H788" marker-end="url(#mD)"/>
+    <text class="lb" x="745" y="610">history</text>
+  </svg>
+  <figcaption>The real server swaps these parts back: RealDisk instead of SimDisk, GrpcTransport instead of the simulated network, a ticker thread and a wall clock instead of virtual time, and no TrackedStorage, trackers or checkers at all.</figcaption>
+  </figure>
+  <h3>One simulated write, in the same terms</h3>
+  <ol class="steps">
+    <li><b>Client event</b><code>ClientWorkload</code> asks its <code>ClientSession</code> for the next write; the simulator schedules its delivery to a node after a seeded delay (it may be dropped or duplicated).</li>
+    <li><b>Delivery</b>The loop pops it, sets <code>now</code>, and calls <code>driver.handle(event)</code>, or queues it in an inbox for group commit.</li>
+    <li><b>Same driver, same core</b>The Ready is executed exactly as on a server: persist, one fsync, send, apply, notify.</li>
+    <li><b>Writes are reported</b><code>TrackedStorage</code> passes each write to the WAL on a <code>SimDisk</code>, then to <code>NodeLogTracker</code> (hashes) and <code>DurabilityChecker</code> (pending, made durable on a successful sync).</li>
+    <li><b>Messages become future events</b>Each sent message gets a seeded fate: a delay, a drop, a duplicate, or a block by a partition.</li>
+    <li><b>Checkers run</b><code>observe(n)</code> refreshes the tracker and runs every per-event checker against that node.</li>
+    <li><b>Faults are events too</b>Crashes, restarts, partitions, heals and pauses come from the same queue, one every 100–600 ms in the chaos mix.</li>
+    <li><b>The run ends</b>Liveness, linearizability of the recorded history, and client liveness. A failure prints the seed and <code>./gradlew :raft-sim:test -Psim.seed=N</code>.</li>
+  </ol>
+</div></section>
+
+<footer class="band" style="border-top:1px solid var(--rule)"><div class="wrap">
+  <p class="lede" style="font-size:15px">Code map: <code>raft-server</code> (ClientApi, RaftServer), <code>raft-node</code> (NodeDriver), <code>raft-core</code> (RaftNodeCore, RoleState, Ready), <code>raft-storage</code> (FileWalStorage, WalCodec, SnapshotStore, SimDisk), <code>raft-statemachine</code> (KvStateMachine, KvCodec), <code>raft-transport</code> (GrpcTransport, GrpcPeerServer, ProtoMapping), <code>raft-client</code> (ClientSession, HttpClusterClient), <code>raft-sim</code> (Simulation, TrackedStorage, NodeLogTracker, checkers).</p>
+  <p class="lede" style="font-size:15px"><a href="./">Back to the project page</a> · <a href="https://github.com/Amoghprakash2k4/Distributed-Raft-based-KV-store">Source on GitHub</a></p>
+</div></footer>
+</body>
+</html>
