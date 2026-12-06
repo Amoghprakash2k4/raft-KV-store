@@ -3,6 +3,10 @@
 **A fault-tolerant, linearizable key-value store built on the Raft consensus algorithm, written from scratch
 in Java 21: no consensus library, no framework.**
 
+🌐 **Website: [amoghprakash2k4.github.io/raft-KV-store](https://amoghprakash2k4.github.io/raft-KV-store/)**:
+the project overview, the [illustrated request flow](https://amoghprakash2k4.github.io/raft-KV-store/flow.html)
+and all the documents.
+
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
 ![Gradle](https://img.shields.io/badge/build-Gradle-02303A)
 ![Tests](https://img.shields.io/badge/tests-411%20passing-brightgreen)
