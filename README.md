@@ -20,7 +20,7 @@ New to the project? Read these in order. Each PDF has rendered diagrams; the Mar
 
 | | What it is | Read it when |
 |---|---|---|
-| 🧭 **[Request flow (web page)](https://amoghprakash2k4.github.io/Distributed-Raft-based-KV-store/flow.html)** | One illustrated page that follows a write and a read through the whole system: HTTP, mailbox, event loop, WAL and fsync, gRPC, commit and reply. Then leader election, PreVote, snapshots, crash recovery, and the simulator with its checkers | First: the 10-minute overview of how everything connects |
+| 🧭 **[Request flow (web page)](https://amoghprakash2k4.github.io/raft-KV-store/flow.html)** | One illustrated page that follows a write and a read through the whole system: HTTP, mailbox, event loop, WAL and fsync, gRPC, commit and reply. Then leader election, PreVote, snapshots, crash recovery, and the simulator with its checkers | First: the 10-minute overview of how everything connects |
 | 📘 **[PREREQUISITES.pdf](PREREQUISITES.pdf)** | The background from scratch: processes and threads, fsync, bytes and encoding, CRC32C, hashing, TCP/HTTP/gRPC, failures and time, quorums, consensus, state machines, linearizability, exactly-once, seeds and deterministic simulation, testing ideas, a glossary | Before EXPLANATION, if any of those words are new |
 | 📗 **[EXPLANATION.pdf](EXPLANATION.pdf)** | The main learning notes: one chapter per milestone (election, replication, durability, clients and reads, hardening, benchmarks) with concepts, diagrams, code walkthroughs, real simulator traces and study questions with answers | To understand each part in depth |
 | 📐 **[DESIGN.pdf](DESIGN.pdf)** | Every design decision, the options considered and why the others were rejected | To know *why* it is built this way |
@@ -272,7 +272,7 @@ repository root.
 
 | Document | Contents | PDF |
 |---|---|---|
-| [Request flow](https://amoghprakash2k4.github.io/Distributed-Raft-based-KV-store/flow.html) | One illustrated web page: a write and a read through every component, election, snapshots, recovery, the simulator ([source](docs/flow.html)) | – |
+| [Request flow](https://amoghprakash2k4.github.io/raft-KV-store/flow.html) | One illustrated web page: a write and a read through every component, election, snapshots, recovery, the simulator ([source](docs/flow.html)) | – |
 | [PREREQUISITES.md](docs/PREREQUISITES.md) | Background from scratch, needed to read EXPLANATION: storage, encoding, networks, consensus theory, linearizability, simulation | [PDF](PREREQUISITES.pdf) |
 | [EXPLANATION.md](docs/EXPLANATION.md) | Learning notes for every milestone: concepts, diagrams, study questions | [PDF](EXPLANATION.pdf) |
 | [INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) | Likely interview questions with answers, bug stories, a demo script | [PDF](INTERVIEW_PREP.pdf) |

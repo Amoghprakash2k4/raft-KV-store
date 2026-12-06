@@ -199,7 +199,8 @@ is 25; the Gradle toolchain picks 21 automatically). Gradle 9.9.2 wrapper.
 - M5: client liveness window is 2 s (`-Psim.clientWindow=N` overrides), cluster liveness 1 s (H6).
 - M5: `HistoryRecorder`/`LinearizabilityChecker` are public because raft-server's kill -9 test uses them
   (test dependency on raft-sim).
-- Git: the project repo is this folder (remote `origin` = GitHub `Distributed-Raft-based-KV-store`).
+- Git: the project repo is this folder (remote `origin` = GitHub `raft-KV-store`, renamed from
+  `Distributed-Raft-based-KV-store`; GitHub Pages serves `docs/` at amoghprakash2k4.github.io/raft-KV-store/).
   `/Users/amoghp` also contains a stray `~/.git`; the owner was warned. Never run git from the home
   directory.
 - Commits are authored as `Amogh P <143121631+Amoghprakash2k4@users.noreply.github.com>` (set in this
