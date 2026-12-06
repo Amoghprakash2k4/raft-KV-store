@@ -69,7 +69,7 @@ svg text.lb{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin
 <body>
 
 <header class="band"><div class="wrap">
-  <p class="crumbs"><a href="./">Raft KV Store</a> · <a href="https://github.com/Amoghprakash2k4/Distributed-Raft-based-KV-store">Source on GitHub</a></p>
+  <p class="crumbs"><a href="./">Raft KV Store</a> · <a href="https://github.com/Amoghprakash2k4/raft-KV-store">Source on GitHub</a></p>
   <h1>One PUT, from the client to the answer</h1>
   <p class="lede">Every hop a write and a read take through the Raft KV store: HTTP, the mailbox, the event loop, the driver and the pure core, the WAL and its single fsync, gRPC to the followers, commit, apply, and the reply. Then leader election, PreVote, snapshots, crash recovery, and the same code inside the simulator with its trackers and checkers. Class and method names are the repository's own.</p>
 </div></header>
@@ -728,7 +728,7 @@ svg text.lb{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin
 
 <footer class="band" style="border-top:1px solid var(--rule)"><div class="wrap">
   <p class="lede" style="font-size:15px">Code map: <code>raft-server</code> (ClientApi, RaftServer), <code>raft-node</code> (NodeDriver), <code>raft-core</code> (RaftNodeCore, RoleState, Ready), <code>raft-storage</code> (FileWalStorage, WalCodec, SnapshotStore, SimDisk), <code>raft-statemachine</code> (KvStateMachine, KvCodec), <code>raft-transport</code> (GrpcTransport, GrpcPeerServer, ProtoMapping), <code>raft-client</code> (ClientSession, HttpClusterClient), <code>raft-sim</code> (Simulation, TrackedStorage, NodeLogTracker, checkers).</p>
-  <p class="lede" style="font-size:15px"><a href="./">Back to the project page</a> · <a href="https://github.com/Amoghprakash2k4/Distributed-Raft-based-KV-store">Source on GitHub</a></p>
+  <p class="lede" style="font-size:15px"><a href="./">Back to the project page</a> · <a href="https://github.com/Amoghprakash2k4/raft-KV-store">Source on GitHub</a></p>
 </div></footer>
 </body>
 </html>
