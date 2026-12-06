@@ -13,6 +13,34 @@ in about 200 ms and no acknowledged write is lost. Correctness is checked, not a
 simulator runs tens of thousands of seeded disaster scenarios against the real protocol code and checks every
 Raft safety property after every event, plus linearizability of everything clients observed.
 
+## Start here
+
+New to the project? Read these in order. Each PDF has rendered diagrams; the Markdown sources are in
+[`docs/`](docs/).
+
+| | What it is | Read it when |
+|---|---|---|
+| 🧭 **[Request flow (web page)](https://amoghprakash2k4.github.io/Distributed-Raft-based-KV-store/flow.html)** | One illustrated page that follows a write and a read through the whole system: HTTP, mailbox, event loop, WAL and fsync, gRPC, commit and reply. Then leader election, PreVote, snapshots, crash recovery, and the simulator with its checkers | First: the 10-minute overview of how everything connects |
+| 📘 **[PREREQUISITES.pdf](PREREQUISITES.pdf)** | The background from scratch: processes and threads, fsync, bytes and encoding, CRC32C, hashing, TCP/HTTP/gRPC, failures and time, quorums, consensus, state machines, linearizability, exactly-once, seeds and deterministic simulation, testing ideas, a glossary | Before EXPLANATION, if any of those words are new |
+| 📗 **[EXPLANATION.pdf](EXPLANATION.pdf)** | The main learning notes: one chapter per milestone (election, replication, durability, clients and reads, hardening, benchmarks) with concepts, diagrams, code walkthroughs, real simulator traces and study questions with answers | To understand each part in depth |
+| 📐 **[DESIGN.pdf](DESIGN.pdf)** | Every design decision, the options considered and why the others were rejected | To know *why* it is built this way |
+| 📊 **[BENCHMARKS.pdf](BENCHMARKS.pdf)** | Throughput, latency and failover measurements, with method and limits | For the numbers behind the claims |
+| ⚠️ **[DEVIATIONS.pdf](DEVIATIONS.pdf)** | Every shortcut and every feature skipped on purpose | To know what this project does *not* do |
+| ✅ **[MILESTONES.pdf](MILESTONES.pdf)** | Exit criteria, gate results and bug catch rates per milestone | To see how each phase was verified |
+| 🎤 **[INTERVIEW_PREP.pdf](INTERVIEW_PREP.pdf)** | Likely interview questions with answers, bug stories, a demo script | Before presenting the project |
+| 📄 **[Raft paper](references/raft-paper-ongaro-ousterhout-2014.pdf)** | Ongaro and Ousterhout, 2014: the algorithm this project implements | Figure 2 is the whole protocol on one page |
+
+**Main source files**, if you want to read the code:
+
+| File | What it does |
+|---|---|
+| [`RaftNodeCore.java`](raft-core/src/main/java/com/projects/raftkv/core/RaftNodeCore.java) | The whole Raft protocol as a pure function `step(event) → Ready`: election, replication, commit, snapshots, ReadIndex, PreVote, CheckQuorum |
+| [`NodeDriver.java`](raft-node/src/main/java/com/projects/raftkv/node/NodeDriver.java) | Executes each `Ready` in a fixed order: persist, one fsync, send, apply, answer; group commit |
+| [`FileWalStorage.java`](raft-storage/src/main/java/com/projects/raftkv/storage/wal/FileWalStorage.java) | The write-ahead log: CRC32C records, segments, checkpoints, crash recovery |
+| [`KvStateMachine.java`](raft-statemachine/src/main/java/com/projects/raftkv/statemachine/KvStateMachine.java) | The key-value store itself, with client sessions for exactly-once writes |
+| [`RaftServer.java`](raft-server/src/main/java/com/projects/raftkv/server/RaftServer.java) | The real node: mailbox, single event-loop thread, HTTP API, gRPC, metrics |
+| [`Simulation.java`](raft-sim/src/main/java/com/projects/raftkv/sim/Simulation.java) | The deterministic simulator: virtual time, fault injection, invariant checkers after every event |
+
 ---
 
 ## Highlights
@@ -124,6 +152,84 @@ Without Docker, start `raft-server/build/install/raft-server/bin/raft-server` th
 | **Compare runs** | Put saved runs side by side |
 | **Benchmarks** | The measured results, explained |
 
+## Demo walkthrough
+
+A 10-minute demo, in order. Run every command from the project folder.
+
+### 1. Build and test (do this before the demo)
+
+```bash
+./gradlew build                          # compiles all modules and runs the 411 tests (~1.5 min)
+./gradlew :raft-server:installDist       # builds the raft-server and raft-cli launchers used below
+```
+
+### 2. The dashboard: simulation, bugs, benchmarks (no Docker needed)
+
+```bash
+./gradlew :raft-dashboard:run            # web page on http://localhost:8090; Ctrl+C stops it
+```
+
+The dashboard starts its own local clusters on free ports for the Throughput and Failover tabs.
+
+| Step | Tab and settings | What it shows |
+|---|---|---|
+| 1 | **Simulator**: 500 seeds, bug = none, Run | 500 chaos scenarios (crashes, partitions, lost messages), every one passes all safety checks |
+| 2 | **Simulator**: 100 seeds, bug = `SKIP_DEDUP`, Run, then click a red seed | A planted bug is caught in every run; the drawer names the checker (Linearizability) and the seed |
+| 3 | **Blind bug test**: 300 seeds, Random, Run | Bugs hidden among clean seeds; the answer key shows caught, missed and 0 false alarms |
+| 4 | **Throughput & latency**: 64 clients, group commit on, 8 s | A real 3-node cluster: about 2,000 fsynced writes/s, p99 about 50 ms |
+| 5 | **Leader failover**: 5 kills | `kill -9` on the leader; a new leader is elected in about 200 ms |
+| 6 | **Benchmarks** | The full measured results, explained |
+
+### 3. A real cluster in Docker (optional)
+
+Start Docker Desktop first.
+
+```bash
+docker compose down -v                   # clean start: removes old containers and data
+docker compose up -d --build             # 3 nodes; client APIs on :8081, :8082, :8083
+curl localhost:8081/status               # role, term, leader and commitIndex of node 1 (try :8082, :8083)
+```
+
+Talk to it with `curl` (replace `808L` with the leader's port and `808F` with a follower's):
+
+```bash
+curl -X PUT localhost:808F/kv/x -d '{"value":"1"}'                  # follower refuses: 421 {"leaderId":N}
+curl -X PUT localhost:808L/kv/x -d '{"value":"1"}'                  # leader accepts: {"previous":null}
+curl localhost:808L/kv/x                                            # linearizable read (ReadIndex)
+curl -X POST localhost:808L/kv/x/cas -d '{"expected":"1","value":"2"}'   # compare-and-swap
+curl localhost:8081/metrics | head -40                              # Prometheus metrics
+```
+
+Or with the CLI, which finds the leader and retries by itself (exactly-once):
+
+```bash
+cli() { raft-server/build/install/raft-server/bin/raft-cli \
+          --cluster 1=http://localhost:8081,2=http://localhost:8082,3=http://localhost:8083 "$@"; }   # zsh and bash
+cli put demo hello                       # write
+cli get demo                             # read
+cli cas demo hello world                 # compare-and-swap
+cli status                               # every node's role and term
+```
+
+Crash the leader and watch the cluster recover:
+
+```bash
+docker compose kill node1                # SIGKILL a node (use the leader's number)
+cli status                               # a new leader, in a higher term
+cli get demo                             # the acknowledged write is still there
+docker compose start node1               # restarts; recovers from its WAL and snapshot, catches up
+docker compose down                      # stop the cluster (add -v to delete the data)
+```
+
+### 4. Tests from the command line
+
+```bash
+./gradlew :raft-sim:test --tests '*ChaosTest*' -Psim.seeds=5000   # the full gate: 40,000 runs (~8 min)
+./gradlew :raft-sim:test -Psim.seed=1234                          # replay one scenario exactly
+./gradlew :raft-server:integrationTest                            # 3 real JVMs, kill -9 loop, history checked
+./gradlew :raft-bench:run --args="matrix --repeat 3"              # the full benchmark matrix (~37 min)
+```
+
 ## How correctness is verified
 
 1. **Unit tests** on the pure core: one event in, check the effects out.
@@ -166,6 +272,8 @@ repository root.
 
 | Document | Contents | PDF |
 |---|---|---|
+| [Request flow](https://amoghprakash2k4.github.io/Distributed-Raft-based-KV-store/flow.html) | One illustrated web page: a write and a read through every component, election, snapshots, recovery, the simulator ([source](docs/flow.html)) | – |
+| [PREREQUISITES.md](docs/PREREQUISITES.md) | Background from scratch, needed to read EXPLANATION: storage, encoding, networks, consensus theory, linearizability, simulation | [PDF](PREREQUISITES.pdf) |
 | [EXPLANATION.md](docs/EXPLANATION.md) | Learning notes for every milestone: concepts, diagrams, study questions | [PDF](EXPLANATION.pdf) |
 | [INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) | Likely interview questions with answers, bug stories, a demo script | [PDF](INTERVIEW_PREP.pdf) |
 | [BENCHMARKS.md](docs/BENCHMARKS.md) | Throughput, latency and failover numbers, with method and limits | [PDF](BENCHMARKS.pdf) |
