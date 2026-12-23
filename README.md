@@ -106,6 +106,30 @@ Full method, charts and limits: [BENCHMARKS.md](docs/BENCHMARKS.md).
 | Simulation gate | 5,000 seeds × 8 configurations = **40,000 runs, 0 safety violations** |
 | Planted bugs | **11 of 11 caught**, 0 false alarms |
 
+## Try it in your browser
+
+**[Open the playground](https://amoghprakash2k4.github.io/raft-KV-store/playground/)**. There is nothing to install.
+
+| Tab | What you can do |
+|---|---|
+| [Cluster playground](https://amoghprakash2k4.github.io/raft-KV-store/playground/) | Save and read data on 3 or 5 servers, crash them, cut the network, and watch every message in slow motion. Six guided steps |
+| [Simulator](https://amoghprakash2k4.github.io/raft-KV-store/playground/lab/#sim) | Run seeded chaos scenarios. Pick a deliberate bug such as `SKIP_DEDUP` and see which checker catches it |
+| [Blind bug test](https://amoghprakash2k4.github.io/raft-KV-store/playground/lab/#blind) | Hide 11 kinds of bug among clean runs, then compare the answer key with what the checkers flagged |
+| [Throughput](https://amoghprakash2k4.github.io/raft-KV-store/playground/lab/#load), [Failover](https://amoghprakash2k4.github.io/raft-KV-store/playground/lab/#failover), [Compare](https://amoghprakash2k4.github.io/raft-KV-store/playground/lab/#compare), [Benchmarks](https://amoghprakash2k4.github.io/raft-KV-store/playground/lab/#bench) | Explore recorded measurements of real clusters |
+
+**How it works.** The page is static, with no server behind it. [TeaVM](https://teavm.org) compiles this repository's
+Java to JavaScript: the Raft core, write-ahead log, crash recovery, state machine, client and safety checkers. That is
+possible because the core is a pure function and the simulator runs on one thread with virtual time.
+
+**What is simulated.** The network, the disk and the clock. A browser cannot start servers, `fsync` a disk or
+`kill -9` a process, so the throughput and failover tabs show recorded runs. To measure them live, use the
+[dashboard](#dashboard) below.
+
+**How it is checked.** Tests run the published JavaScript in Node.js and compare it with the JVM on the same seeds,
+for every fault mix and every planted bug. The results must match.
+
+After changing the Java, `./gradlew :raft-playground:site` rebuilds the pages in `docs/playground/`.
+
 ## Quick start
 
 **Requirements:** JDK 21 (the Gradle toolchain finds or downloads it). Docker is optional.
