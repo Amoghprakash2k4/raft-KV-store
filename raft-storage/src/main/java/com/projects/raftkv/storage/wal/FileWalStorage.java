@@ -214,16 +214,22 @@ public final class FileWalStorage implements Storage {
         currentSize += frame.length;
     }
 
+    /** write(b, off, len) rather than writeBytes(b), which TeaVM's class library lacks (raft-playground). */
+    private static void append(ByteArrayOutputStream buf, WalRecord record) {
+        byte[] frame = WalCodec.encode(record);
+        buf.write(frame, 0, frame.length);
+    }
+
     /** Called right after a successful sync, so everything in {@link #image} is durable. */
     private void checkpoint() {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        buf.writeBytes(WalCodec.encode(new WalRecord.Reset()));
-        buf.writeBytes(WalCodec.encode(new WalRecord.SaveHardState(image.hardState())));
-        buf.writeBytes(WalCodec.encode(new WalRecord.SnapshotMark(image.baseIndex(), image.baseTerm())));
+        append(buf, new WalRecord.Reset());
+        append(buf, new WalRecord.SaveHardState(image.hardState()));
+        append(buf, new WalRecord.SnapshotMark(image.baseIndex(), image.baseTerm()));
         List<LogEntry> retained = image.entries();
         for (int i = 0; i < retained.size(); i += ENTRIES_PER_CHECKPOINT_RECORD) {
-            buf.writeBytes(WalCodec.encode(new WalRecord.Entries(
-                    retained.subList(i, Math.min(retained.size(), i + ENTRIES_PER_CHECKPOINT_RECORD)))));
+            append(buf, new WalRecord.Entries(
+                    retained.subList(i, Math.min(retained.size(), i + ENTRIES_PER_CHECKPOINT_RECORD))));
         }
         byte[] bytes = buf.toByteArray();
         List<String> old = disk.list().stream().filter(FileWalStorage::isSegment).toList();

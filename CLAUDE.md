@@ -139,13 +139,15 @@ raft-bench/         com.projects.raftkv.bench      BenchMain (load, failover, ma
                                                    LoadRun, FailoverRun, ServerMetrics, ResultStore, RunRecord
 raft-dashboard/     com.projects.raftkv.dashboard  MainApplication (:8090), DashboardServer, Jobs, SimJob, BlindTest;
                                                    web/ index.html, app.js, benchmarks.js, style.css, echarts
+raft-playground/    com.projects.raftkv.playground Playground (TeaVM exports), jdk/ (JDK stand-ins); output is
+                                                   docs/playground/raft.js; LiveCluster itself is in raft-sim
 compose.yaml, README.md, MILESTONES.md, *.pdf (one per document), results/ (load-*/failover-* committed)
 docs/               DESIGN.md, DEVIATIONS.md, EXPLANATION.md, PROJECT_BRIEF.md, BENCHMARKS.md, INTERVIEW_PREP.md
 ```
 
 ## Commands
 ```
-./gradlew build                                   # all modules, 411 tests, 300 seeds per chaos test
+./gradlew build                                   # all modules, 427 tests, 300 seeds per chaos test
 ./gradlew :raft-dashboard:run                     # the dashboard on http://localhost:8090
 ./gradlew :raft-bench:run --args="matrix --repeat 3"   # the benchmark matrix (~37 min, idle machine)
 ./gradlew :raft-server:integrationTest            # 3 JVMs + kill -9 loop (~40 s; -Pkill9.kills=30 ≈ 90 s)
@@ -157,6 +159,11 @@ JDK 21 is installed at `/Users/amoghp/Library/Java/JavaVirtualMachines/ms-21.0.1
 is 25; the Gradle toolchain picks 21 automatically). Gradle 9.9.2 wrapper.
 
 ## Conventions and gotchas
+- Browser playground (DESIGN P1) and online dashboard (P2): after changing core/storage/node/client/statemachine/
+  sim/dashboard, run `./gradlew :raft-playground:site` and commit `docs/playground/` (BrowserParityTest and
+  LabParityTest compare it with the JVM). `docs/playground/lab/` is generated from `raft-dashboard` resources
+  `web/` + `web-static/`: edit those, not the copy. Don't use `ByteArrayOutputStream.writeBytes` there: TeaVM lacks it. A new Gradle module also needs a
+  `COPY` line in `raft-server/Dockerfile`.
 - Write tests first. Javadoc on each protocol rule cites the paper section or figure.
 - Shortcuts are marked `// SHORTCUT:` in code and listed in DEVIATIONS.md. After M4 there are none in
   code; DEVIATIONS lists the M4 skips (K1–K5) and harness notes H2–H5.

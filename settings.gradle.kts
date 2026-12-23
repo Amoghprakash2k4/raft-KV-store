@@ -17,4 +17,5 @@ include(
     "raft-server",
     "raft-bench",
     "raft-dashboard",
+    "raft-playground",
 )

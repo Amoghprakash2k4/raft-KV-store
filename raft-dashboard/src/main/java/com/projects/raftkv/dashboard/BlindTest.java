@@ -171,7 +171,7 @@ final class BlindTest {
         List<Long> seeds = new ArrayList<>();
         for (long x = s.firstSeed(); x < s.firstSeed() + s.seeds(); x++) seeds.add(x);
         Random rnd = new Random(planSeed);
-        Collections.shuffle(seeds, rnd);
+        for (int n = seeds.size(); n > 1; n--) Collections.swap(seeds, n - 1, below(rnd, n));   // Collections.shuffle
         List<Planned> out = new ArrayList<>();
         List<Profile> inPlay = new ArrayList<>();
         int i = 0;
@@ -180,9 +180,33 @@ final class BlindTest {
             if (e.getValue() > 0 && !inPlay.contains(b.profile())) inPlay.add(b.profile());
             for (int k = 0; k < e.getValue(); k++) out.add(new Planned(seeds.get(i++), b.name(), b.profile()));
         }
-        while (i < seeds.size()) out.add(new Planned(seeds.get(i++), "none", inPlay.get(rnd.nextInt(inPlay.size()))));
+        while (i < seeds.size()) out.add(new Planned(seeds.get(i++), "none", inPlay.get(below(rnd, inPlay.size()))));
         out.sort((a, b) -> Long.compare(a.seed(), b.seed()));
         return out;
+    }
+
+    /**
+     * What the JDK's {@code rnd.nextInt(bound)} returns, by its documented algorithm. The shuffle above and this are
+     * written out because TeaVM's versions draw differently, and a plan seed must give the same plan online (P2).
+     */
+    static int below(Random rnd, int bound) {
+        int r = rnd.nextInt() >>> 1;
+        if ((bound & (bound - 1)) == 0) return (int) ((bound * (long) r) >> 31);
+        int u = r;
+        while (u - (r = u % bound) + (bound - 1) < 0) u = rnd.nextInt() >>> 1;
+        return r;
+    }
+
+    /** Runs one seed of the plan. {@code settings} as in {@link Spec}: null = the plan's profile for this seed. */
+    static Row runPlanned(int nodes, Fixed settings, Planned p) {
+        SimConfig cfg = settings == null ? p.profile().config(nodes) : settings.base(nodes);
+        String settingsLabel = settings == null ? p.profile().label : settings.label();
+        boolean planted = !p.bug().equals("none");
+        if (planted) cfg = bug(p.bug()).plant().apply(cfg);
+        SimJob.Row r = SimJob.runOne(p.seed(), cfg);
+        boolean flagged = !r.outcome().equals("passed");
+        String verdict = planted ? (flagged ? "caught" : "missed") : (flagged ? "false alarm" : "clean pass");
+        return new Row(p.seed(), p.bug(), settingsLabel, flagged, r.outcome(), r.message(), verdict, r);
     }
 
     /**
@@ -201,15 +225,9 @@ final class BlindTest {
             for (Planned p : plan) {
                 futures.add(pool.submit(() -> {
                     if (cancel.get()) return;
-                    SimConfig cfg = s.settings() == null ? p.profile().config(s.nodes()) : s.settings().base(s.nodes());
-                    String settingsLabel = s.settings() == null ? p.profile().label : s.settings().label();
-                    if (!p.bug().equals("none")) cfg = bug(p.bug()).plant().apply(cfg);
-                    SimJob.Row r = SimJob.runOne(p.seed(), cfg);
-                    boolean f = !r.outcome().equals("passed");
-                    boolean planted = !p.bug().equals("none");
-                    String verdict = planted ? (f ? "caught" : "missed") : (f ? "false alarm" : "clean pass");
-                    rows.add(new Row(p.seed(), p.bug(), settingsLabel, f, r.outcome(), r.message(), verdict, r));
-                    if (f) flagged.incrementAndGet();
+                    Row r = runPlanned(s.nodes(), s.settings(), p);
+                    rows.add(r);
+                    if (r.flagged()) flagged.incrementAndGet();
                     int d = done.incrementAndGet();
                     if (d % 10 == 0 || d == plan.size()) progress.accept(new SimJob.Progress(d, plan.size(), d - flagged.get(), flagged.get()));
                 }));

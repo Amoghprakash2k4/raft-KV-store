@@ -51,6 +51,18 @@ class BlindTestTest {
         assertThat(a).isNotEqualTo(b);
     }
 
+    /** Plans saved before the shuffle was written out must still replay: it has to draw what the JDK draws. */
+    @Test
+    void boundedDrawsAreTheJdks() {
+        java.util.Random ours = new java.util.Random(11), jdk = new java.util.Random(11);
+        for (int bound : new int[] {1, 2, 3, 7, 64, 200, 20_000, (1 << 30) + 1, Integer.MAX_VALUE}) {
+            for (int i = 0; i < 1_000; i++) assertThat(BlindTest.below(ours, bound)).isEqualTo(jdk.nextInt(bound));
+        }
+        List<Long> seeds = new java.util.ArrayList<>(java.util.stream.LongStream.rangeClosed(1, 200).boxed().toList());
+        java.util.Collections.shuffle(seeds, new java.util.Random(5));
+        assertThat(bugged(BlindTest.plan(spec(200, Map.of("SKIP_DEDUP", 20)), 5))).isEqualTo(Set.copyOf(seeds.subList(0, 20)));
+    }
+
     private static Set<Long> bugged(List<BlindTest.Planned> plan) {
         Set<Long> out = new HashSet<>();
         for (BlindTest.Planned p : plan) if (!p.bug().equals("none")) out.add(p.seed());

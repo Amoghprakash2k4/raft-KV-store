@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raft KV: cluster playground</title>
+<meta name="description" content="Run a Raft key-value cluster in your browser: save data, crash the leader, cut the network, and watch the cluster recover without losing a confirmed write.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="crumbs"><a href="../">Raft KV Store</a> · <a href="https://github.com/Amoghprakash2k4/raft-KV-store">Source on GitHub</a></p>
+    <nav class="tabs" aria-label="Playground">
+      <a href="./" aria-current="page">Cluster playground</a><a href="lab/#sim">Simulator</a><a href="lab/#blind">Blind bug test</a><a href="lab/#load">Throughput &amp; latency</a><a href="lab/#failover">Leader failover</a><a href="lab/#compare">Compare runs</a><a href="lab/#bench">Benchmarks</a>
+    </nav>
+    <h1>Try to make this database lose your data</h1>
+    <p class="lede">These servers each keep a full copy of the data and agree on every change. Save something, crash a server, cut the network, and watch them recover.</p>
+  </header>
+  <noscript><p class="note">The playground needs JavaScript.</p></noscript>
+
+  <div class="top">
+    <section class="stage" aria-label="Cluster">
+      <div class="status"><strong id="status">Starting…</strong><span id="safety"></span></div>
+      <svg id="net" viewBox="0 0 760 420" role="img" aria-label="Messages moving between the client and the servers"></svg>
+      <ul class="legend" aria-label="Message colours">
+        <li><i class="k-heartbeat"></i>heartbeat</li><li><i class="k-entries"></i>data</li><li><i class="k-ack"></i>confirmation</li>
+        <li><i class="k-voteRequest"></i>election</li><li><i class="k-write"></i>client</li>
+      </ul>
+      <div class="bar">
+        <button id="pause" type="button">Pause</button>
+        <label>Speed
+          <select id="speed"><option value="0.05">Very slow (1/20)</option><option value="0.2" selected>Slow motion (1/5)</option><option value="1">Real time</option></select>
+        </label>
+        <label>Servers
+          <select id="size"><option value="3" selected>3</option><option value="5">5</option></select>
+        </label>
+        <button id="heal" type="button">Fix everything</button>
+        <button id="reset" type="button">Start over</button>
+      </div>
+    </section>
+
+    <section class="guide" aria-labelledby="guide-h">
+      <h2 id="guide-h">Try this</h2>
+      <ol id="steps"></ol>
+    </section>
+  </div>
+
+  <section class="client" aria-labelledby="client-h">
+    <h2 id="client-h">You are the client</h2>
+    <form id="form">
+      <label>Key <input id="key" value="city" maxlength="16" required autocomplete="off"></label>
+      <label>Value <input id="value" value="Bengaluru" maxlength="24" autocomplete="off"></label>
+      <button class="primary" type="submit">Save</button>
+      <button id="read" type="button">Read</button>
+    </form>
+    <ul id="ops" aria-live="polite"><li class="mute">Your saves and reads appear here.</li></ul>
+  </section>
+
+  <section aria-labelledby="nodes-h">
+    <h2 id="nodes-h">The servers</h2>
+    <div id="cards"></div>
+  </section>
+
+  <section aria-labelledby="news-h">
+    <h2 id="news-h">What just happened</h2>
+    <ol id="news" tabindex="0" aria-label="Event log, newest first"></ol>
+  </section>
+
+  <section>
+    <h2>What is real here</h2>
+    <p>This page runs the project’s own Java code, compiled to JavaScript: the Raft protocol, the write-ahead log, crash recovery, the key-value store and the client’s retry logic. An automated test checks that the browser build and the Java build produce identical results. The safety rules of Raft are checked after every event.</p>
+    <p>The network, the disk and the clock are simulated, because a browser has no servers to crash. The repository also runs as a real cluster, with real processes, disks and network connections.</p>
+    <p><a href="../flow.html">How a request travels through the system</a> · <a href="https://github.com/Amoghprakash2k4/raft-KV-store#quick-start">Run the real cluster</a></p>
+  </section>
+</div>
+<script src="raft.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

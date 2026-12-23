@@ -11,6 +11,8 @@ slf4j = "2.0.17"
 logback = "1.5.25"
 # M6
 hdrhistogram = "2.2.2"
+# Browser playground (DESIGN.md P1)
+teavm = "0.17.1"
 
 [libraries]
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -29,6 +31,9 @@ jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", ver
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 hdrhistogram = { module = "org.hdrhistogram:HdrHistogram", version.ref = "hdrhistogram" }
+teavm-extension-spi = { module = "org.teavm:teavm-extension-spi", version.ref = "teavm" }
+teavm-jso = { module = "org.teavm:teavm-jso", version.ref = "teavm" }
 
 [plugins]
+teavm = { id = "org.teavm", version.ref = "teavm" }
 protobuf = { id = "com.google.protobuf", version = "0.9.6" }

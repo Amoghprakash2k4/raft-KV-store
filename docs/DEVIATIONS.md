@@ -78,6 +78,14 @@ with the same seq and dedup makes it exactly-once).
 | BM4 | Docker numbers rely on the Linux VM's fsync, whose durability is not verified (S1). | Shown for comparison only; the Mac numbers are the reference. | Kept |
 | BM5 | Read latency under load roughly equals write latency; the likely cause (reads queue behind writes on the single event loop) is a hypothesis, not measured. | Idle reads are 0.4 ms against 8 ms for writes, which shows ReadIndex itself is cheap. | Profile the event loop |
 
+## Browser playground (P1)
+
+| # | What | Why it is acceptable | Revisit |
+|---|------|----------------------|---------|
+| P1a | Network, disk and clock are simulated; no gRPC, HTTP or real fsync, and no snapshots. The page says so. | A browser cannot run servers. The protocol, WAL, recovery and client code are the real ones. | Kept |
+| P1b | `BrowserParityTest` and `LabParityTest` are skipped when Node.js is missing. | Only the generated files go unchecked; the Java is still tested. | CI |
+| P2a | Online, the Throughput and Leader failover tabs show recorded runs, not live ones. The page says so. | They measure real processes, disks and `kill -9`, which a browser does not have. | Kept |
+
 ## Open
 
 Nothing. All six milestones are built.

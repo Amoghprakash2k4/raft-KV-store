@@ -21,6 +21,7 @@ const when = iso => { const d = new Date(iso); return d.toLocaleDateString() + '
 const median = xs => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 async function api(path, opts = {}) {
+  if (window.raftBackend) return window.raftBackend(path, opts);   // the online copy has no server (web-static/backend.js)
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error || r.statusText);
@@ -769,7 +770,7 @@ function renderFailover(rec) {
       ${kpi('Leader kills', fmt(r.kills.length), 'every one recovered', 'good')}
     </div>
     <div class="banner info">Why ~150–300 ms: followers wait one randomized election timeout (150–300 ms here) without heartbeats, then PreVote and a vote round (a few ms on localhost).</div>
-    <div class="row2" id="fo-row"></div><div id="fo-kills"></div>`;
+    <div class="row2" id="fo-row"></div><div id="fo-every"></div>`;
   const h = card('Distribution', 'How many kills took how long, in 25 ms buckets.');
   $('#fo-row').appendChild(h);
   const bucket = 25, max = Math.max(...r.kills.map(k => Math.max(k.electionMs, k.clientGapMs)), 1);
@@ -791,7 +792,7 @@ function renderFailover(rec) {
     series: [{ type: 'boxplot', data: [box('electionMs'), box('clientGapMs')], itemStyle: { color: C().panel, borderColor: SERIES[0], borderWidth: 2 } }],
   });
   const k = card('Every kill', 'Hover a bar: which node died, which took over, in which term.');
-  $('#fo-kills').appendChild(k);
+  $('#fo-every').appendChild(k);
   drawKills($('.chart', k), r.kills);
   charts.get($('.chart', k)).setOption({ tooltip: { trigger: 'axis', formatter: ps => {
     const x = r.kills[ps[0].dataIndex];

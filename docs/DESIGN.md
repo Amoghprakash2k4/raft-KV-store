@@ -458,3 +458,39 @@ took about 42 ms on Docker (20 ops/s for one client). macOS loopback never showe
 `sun.net.httpserver.nodelay=true` before the server classes load (a `-D` on the command line wins);
 `ClientApiNoDelayTest` pins it. Docker: 20 → 543 ops/s at 1 client, 1,396 → 4,655 at 64. Local numbers
 unchanged (re-measured: 142 vs 149 and 2,140 vs 2,075 ops/s, within the spread).
+
+## P1. The browser playground (after M6, 2026-12-23)
+**Goal:** someone with no JDK, Docker or Raft knowledge can use the cluster from a link, for free.
+
+**Decision:** compile the Java to JavaScript with TeaVM and serve it from the existing GitHub Pages site
+(`docs/playground/`). There is no server, so nothing sleeps, costs money or needs protecting from visitors.
+- `LiveCluster` (raft-sim) is the hand-steered sibling of `Simulation`: real `NodeDriver`, core, state machine,
+  `ClientSession` and WAL on a `SimDisk`, virtual time, and the safety checkers after every event. The caller
+  advances time, crashes, cuts off and restarts nodes. Links take 40-70 ms and elections 400-800 ms, so a
+  slowed-down run can be followed by eye. It reports its state as JSON; the page only draws it.
+- `raft-playground` holds the exported functions and stand-ins for three JDK classes TeaVM lacks
+  (`SplittableRandom`, `CRC32C`, `HexFormat`), tested against the JDK's (`JdkSubstitutesTest`).
+- `docs/playground/raft.js` is generated but committed, because Pages serves `docs/` as it is. Rebuild it with
+  `./gradlew :raft-playground:site` after changing core, storage, node, client, statemachine or sim.
+  `BrowserParityTest` runs the committed file in Node.js against the JVM: 20 seeds x 40 steps must give
+  identical state, so a stale file whose behaviour differs fails the build.
+
+**Rejected:** hosting the dashboard on a free server (sleeps after 15 idle minutes, up to a minute to wake, one
+job at a time, and it starts processes on request); a JavaScript re-implementation (it would not be this
+project's code, and would need its own verification).
+
+## P2. The dashboard online (`docs/playground/lab/`)
+**Goal:** the M6-C dashboard's tabs, usable from the same link.
+
+**Decision:** publish the dashboard's own page and swap only its one `api()` function. `app.js` calls
+`window.raftBackend` when it exists; `web-static/backend.js` provides it and answers the same `/api` calls.
+- **Simulator and Blind bug test run live.** `BrowserLab` exposes one seed per call (the same `SimJob.runOne` and
+  `BlindTest.runPlanned`), and `backend.js` spreads the seeds over Web Workers. `results.js` adds the rows up.
+- **Throughput and Leader failover show recorded runs** (the committed `results/load-*` and `failover-*`) and say so:
+  a browser cannot start servers, fsync a disk or `kill -9`.
+- Compare runs and Benchmarks work as they do locally. A visitor's own runs last until the page is reloaded.
+- `SiteExport` writes the folder from the dashboard's resources; never edit `docs/playground/lab/` by hand.
+
+**Checked by** `LabParityTest`: the committed files in Node.js against `SimJob.run` and `BlindTest.run`, for every
+fault mix and every planted bug, including failure messages and traces. It found that TeaVM's `Collections.shuffle`
+and `Random.nextInt(bound)` draw differently from the JDK's, so `BlindTest` writes both out (same plans as before).
