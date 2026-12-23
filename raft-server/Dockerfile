@@ -19,6 +19,7 @@ COPY raft-server raft-server
 # only builds raft-server (M6).
 COPY raft-bench raft-bench
 COPY raft-dashboard raft-dashboard
+COPY raft-playground raft-playground
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon :raft-server:installDist -x test
 
 FROM eclipse-temurin:21-jre

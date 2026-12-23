@@ -790,7 +790,8 @@ public final class RaftNodeCore implements RaftCore {
             send(new Message.InstallSnapshotResponse(self, m.from(), currentTerm, m.lastIncludedIndex(), in.bytes().size(), false, m.readRound()));
             return;
         }
-        in.bytes().writeBytes(m.data().toByteArray());
+        byte[] chunk = m.data().toByteArray();
+        in.bytes().write(chunk, 0, chunk.length);   // not writeBytes: TeaVM lacks it (raft-playground)
         if (!m.done()) {
             send(new Message.InstallSnapshotResponse(self, m.from(), currentTerm, m.lastIncludedIndex(), in.bytes().size(), false, m.readRound()));
             return;

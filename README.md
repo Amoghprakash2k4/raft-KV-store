@@ -7,9 +7,14 @@ in Java 21: no consensus library, no framework.**
 the project overview, the [illustrated request flow](https://amoghprakash2k4.github.io/raft-KV-store/flow.html)
 and all the documents.
 
+▶️ **[Try it in your browser](https://amoghprakash2k4.github.io/raft-KV-store/playground/)**: save data, crash the
+leader, cut the network, and watch the cluster recover. Or
+**[plant a bug and see if the checkers catch it](https://amoghprakash2k4.github.io/raft-KV-store/playground/lab/#sim)**.
+Nothing to install: it runs this repository's own Java code, compiled to JavaScript, on a simulated network and disk.
+
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
 ![Gradle](https://img.shields.io/badge/build-Gradle-02303A)
-![Tests](https://img.shields.io/badge/tests-411%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-427%20passing-brightgreen)
 ![Gate](https://img.shields.io/badge/simulation%20gate-40%2C000%20runs%2C%200%20violations-blue)
 
 Three or five nodes keep identical copies of the data. When the leader crashes, the others elect a new one
@@ -106,7 +111,7 @@ Full method, charts and limits: [BENCHMARKS.md](docs/BENCHMARKS.md).
 **Requirements:** JDK 21 (the Gradle toolchain finds or downloads it). Docker is optional.
 
 ```bash
-./gradlew build                          # compile everything and run the 411 tests (~1.5 min)
+./gradlew build                          # compile everything and run the 427 tests (~1.5 min)
 ```
 
 ### Run a 3-node cluster
@@ -163,7 +168,7 @@ A 10-minute demo, in order. Run every command from the project folder.
 ### 1. Build and test (do this before the demo)
 
 ```bash
-./gradlew build                          # compiles all modules and runs the 411 tests (~1.5 min)
+./gradlew build                          # compiles all modules and runs the 427 tests (~1.5 min)
 ./gradlew :raft-server:installDist       # builds the raft-server and raft-cli launchers used below
 ```
 
@@ -268,6 +273,7 @@ docker compose down                      # stop the cluster (add -v to delete th
 | `raft-sim` | Deterministic simulator, fault injection, invariant and linearizability checkers |
 | `raft-bench` | Benchmarks on real processes: load, failover, the full matrix |
 | `raft-dashboard` | The localhost dashboard |
+| `raft-playground` | The browser playground: the simulated cluster compiled to JavaScript with TeaVM (`./gradlew :raft-playground:site` rebuilds `docs/playground/raft.js`) |
 
 ## Documentation
 
